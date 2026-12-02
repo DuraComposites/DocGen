@@ -100,6 +100,33 @@ private class DocGenCopyRecipientsTest {
         );
     }
 
+    /** A user with only the DocGen User permission set, for code that reads WITH USER_MODE. */
+    private static User docGenUser() {
+        Profile p = [SELECT Id FROM Profile WHERE Name = 'Standard User' LIMIT 1];
+        String unique = String.valueOf(Crypto.getRandomInteger()).replace('-', '');
+        User u = new User(
+            ProfileId = p.Id,
+            Username = 'copy.recipients.' + unique + '@example.com.test',
+            Email = 'copy.recipients@example.com',
+            LastName = 'Copy',
+            Alias = 'ccopy',
+            TimeZoneSidKey = 'Europe/London',
+            LocaleSidKey = 'en_GB',
+            EmailEncodingKey = 'UTF-8',
+            LanguageLocaleKey = 'en_US'
+        );
+        // In its own context, so the user can be created after the test's records (no MIXED_DML_OPERATION).
+        System.runAs(new User(Id = UserInfo.getUserId())) {
+            insert u;
+            insert new PermissionSetAssignment(
+                AssigneeId = u.Id,
+                PermissionSetId = [SELECT Id FROM PermissionSet WHERE Name = 'DocGen_User' LIMIT 1]
+                .Id
+            );
+        }
+        return u;
+    }
+
     private static Map<String, String> bodiesByRecipient() {
         Map<String, String> out = new Map<String, String>();
         for (Messaging.SingleEmailMessage m : DocGenSignatureEmailService.capturedForTest) {
@@ -499,12 +526,14 @@ private class DocGenCopyRecipientsTest {
             recipient(req.Id, 'Ena', 'Copy', 'On_Completion', 'Pending')
         };
 
-        Test.startTest();
-        List<DocGenSignatureStatusController.RecordGroup> groups = DocGenSignatureStatusController.getTimeline(
-            acc.Id,
-            null
-        );
-        Test.stopTest();
+        // The card reads WITH USER_MODE, so run it as a DocGen User (as DocGenSignatureStatusControllerTest
+        // does): the package build org's test user has no DocGen permission set and sees no fields.
+        List<DocGenSignatureStatusController.RecordGroup> groups;
+        System.runAs(docGenUser()) {
+            Test.startTest();
+            groups = DocGenSignatureStatusController.getTimeline(acc.Id, null);
+            Test.stopTest();
+        }
 
         DocGenSignatureStatusController.RequestStatus r = groups[0].requests[0];
         Assert.areEqual('Sam, Tia', r.signerNames);
