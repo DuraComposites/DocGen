@@ -48,6 +48,22 @@ global with sharing class DocGenEmailTemplateService {
 
     private static final String DEFAULT_BRAND = '#1589EE';
 
+    // Dura #24 — conditional sections. Flags ride in the token map under this
+    // prefix ('if:RequiresVerification' => 'true') so every existing render path
+    // (send, subject override, editor preview) carries them without a new
+    // signature. Templates write {#if Flag}...{/if} or {#if !Flag}...{/if}.
+    public static final String FLAG_PREFIX = 'if:';
+    public static final String FLAG_REQUIRES_VERIFICATION = 'RequiresVerification';
+    public static final String FLAG_HAS_MESSAGE = 'HasMessage';
+    // Reserved for recipient types (#25): IsSigner, IsCopy, IsDraft.
+
+    /** Puts a flag into a token map in the form the renderer reads. */
+    public static void putFlag(Map<String, String> tokens, String flag, Boolean value) {
+        if (tokens != null && String.isNotBlank(flag)) {
+            tokens.put(FLAG_PREFIX + flag, value == true ? 'true' : 'false');
+        }
+    }
+
     // Layout_Mode__c values.
     global static final String MODE_MANAGED = 'Managed';
     global static final String MODE_FULL_HTML = 'Full_Html';
@@ -122,7 +138,10 @@ global with sharing class DocGenEmailTemplateService {
         if (!v.containsKey('CompanyName')) {
             v.put('CompanyName', getSettings().Company_Name__c);
         }
-        return resolveValueTokens(subjectTemplate, v, false);
+        if (!v.containsKey(FLAG_PREFIX + FLAG_HAS_MESSAGE)) {
+            putFlag(v, FLAG_HAS_MESSAGE, String.isNotBlank(v.get('Message')));
+        }
+        return resolveValueTokens(resolveConditionals(subjectTemplate, v), v, false);
     }
 
     /**
@@ -213,9 +232,14 @@ global with sharing class DocGenEmailTemplateService {
         // {Message} value: send-time override wins, else whatever the caller/template default supplied.
         String message = String.isNotBlank(messageOverride) ? messageOverride : v.get('Message');
         v.put('Message', message);
+        // Dura #24 — callers that know better (the request/reminder send) set
+        // HasMessage themselves; everywhere else it means "{Message} is not blank".
+        if (!v.containsKey(FLAG_PREFIX + FLAG_HAS_MESSAGE)) {
+            putFlag(v, FLAG_HAS_MESSAGE, String.isNotBlank(message));
+        }
 
         RenderedEmail out = new RenderedEmail();
-        out.subject = resolveValueTokens(def.subject, v, false);
+        out.subject = resolveValueTokens(resolveConditionals(def.subject, v), v, false);
 
         // {%asset:<key>} — resolve Shared Asset tags to their public delivery
         // URLs BEFORE token expansion so nothing else consumes the tag. Emails
@@ -441,7 +465,8 @@ global with sharing class DocGenEmailTemplateService {
         if (String.isBlank(body)) {
             return '';
         }
-        String s = body;
+        // Dura #24 — conditional sections resolve before widgets and value tokens.
+        String s = resolveConditionals(body, v);
 
         // {Message} — prose value: escape + newline->br for HTML.
         String msg = v.containsKey('Message') ? v.get('Message') : '';
@@ -489,8 +514,8 @@ global with sharing class DocGenEmailTemplateService {
         }
         String s = input;
         for (String key : v.keySet()) {
-            if (key == 'Message' || key == 'BrandColor') {
-                continue; // already handled
+            if (key == 'Message' || key == 'BrandColor' || key.startsWith(FLAG_PREFIX)) {
+                continue; // already handled (flags are consumed by resolveConditionals)
             }
             String val = v.get(key);
             val = val == null ? '' : val;
@@ -499,6 +524,61 @@ global with sharing class DocGenEmailTemplateService {
         // Strip any leftover unresolved {Token} so nothing leaks.
         s = s.replaceAll('\\{[A-Za-z0-9_]+\\}', '');
         return s;
+    }
+
+    private static final String IF_OPEN = '{#if';
+    private static final String IF_CLOSE = '{/if}';
+
+    /**
+     * Dura #24 — resolves {#if Flag}...{/if} and {#if !Flag}...{/if}. Flags only
+     * (from the 'if:'-prefixed entries in v), no expressions beyond '!', no
+     * nesting: a block runs to the first {/if} after it. An unknown flag counts
+     * as false and is logged. A stray {/if} or an unterminated {#if ...} is
+     * dropped so no syntax reaches a recipient. Plain string scanning, not a
+     * regex, so a large custom HTML body cannot hit the regex step limit.
+     */
+    @TestVisible
+    private static String resolveConditionals(String input, Map<String, String> v) {
+        if (String.isBlank(input) || (!input.contains(IF_OPEN) && !input.contains(IF_CLOSE))) {
+            return input;
+        }
+        String out = '';
+        Integer pos = 0;
+        while (pos < input.length()) {
+            Integer open = input.indexOf(IF_OPEN, pos);
+            if (open < 0) {
+                out += input.substring(pos);
+                break;
+            }
+            out += input.substring(pos, open);
+            Integer tagEnd = input.indexOf('}', open);
+            if (tagEnd < 0) {
+                // Unterminated tag: drop the rest of the tag text, keep nothing after it.
+                break;
+            }
+            String expr = input.substring(open + IF_OPEN.length(), tagEnd).trim();
+            Integer close = input.indexOf(IF_CLOSE, tagEnd + 1);
+            String body = close < 0 ? input.substring(tagEnd + 1) : input.substring(tagEnd + 1, close);
+            if (flagIsTrue(expr, v)) {
+                out += body;
+            }
+            pos = close < 0 ? input.length() : close + IF_CLOSE.length();
+        }
+        return out.replace(IF_CLOSE, '');
+    }
+
+    private static Boolean flagIsTrue(String expr, Map<String, String> v) {
+        Boolean negate = expr.startsWith('!');
+        String name = (negate ? expr.substring(1) : expr).trim();
+        String raw = v == null ? null : v.get(FLAG_PREFIX + name);
+        if (raw == null) {
+            System.debug(
+                LoggingLevel.WARN,
+                'DocGen: unknown email template flag {#if ' + expr + '} - treated as false.'
+            );
+        }
+        Boolean value = raw == 'true';
+        return negate ? !value : value;
     }
 
     // =====================================================================
