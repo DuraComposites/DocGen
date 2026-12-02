@@ -1733,6 +1733,8 @@ Date signed
 
 The role **Customer** must match the signer's role in the request. Keep each signature on its own line or in its own table cell with room around it.
 
+The role decides where each person signs. When the template has role tags, the send screen offers those roles in a **Role** list, each role to one signer, and **Generate** waits until every role has a signer. Once every role is taken, an extra recipient starts as a copy, since they would have nowhere to sign. A template without role tags gets a Signatures block at the end; there the role is only the label on each person's line, typed freely (blank means Signer).
+
 Use `Initials` for initials and `DatePick` for a date the signer chooses. Use `:inline` as a final suffix when you intentionally want a compact mark instead of the default signature card.
 
 #### Send a request
@@ -1741,7 +1743,7 @@ Use `Initials` for initials and `DatePick` for a date the signer chooses. Use `:
 2. Click **New signature request → DocGen template**.
 3. Choose the template, or several compatible templates for a packet.
 4. Add each recipient from Contacts or enter their name and email.
-5. For each recipient, choose **Signs** or **Copy (no signature)**. Match each signer's **Role** to the template's signature role; a copy needs no role.
+5. For each recipient, choose **Signs** or **Copy (no signature)**, and pick each signer's **Role**. A copy has no role.
 6. Choose the signing order.
 7. Check expiration, verification, optional message, and other send settings.
 8. Review and send.
