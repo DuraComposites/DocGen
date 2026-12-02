@@ -320,6 +320,14 @@ public inherited sharing class DocGenSignatureAttachments {
                     '"' + cv.Title + '" is not a PDF. Only PDF files can be attached for signing.'
                 );
             }
+            // Dura #29: drafts never go into e-sign.
+            if (DocGenDraftDocuments.isDraftTitle(cv.Title)) {
+                throw new DocGenException(
+                    '"' +
+                        cv.Title +
+                        '" is a draft. Drafts can\'t be sent for signature: generate the Final document and attach that.'
+                );
+            }
             if (cv.ContentSize != null && cv.ContentSize > fileBytesLimit) {
                 throw new DocGenException(
                     '"' +

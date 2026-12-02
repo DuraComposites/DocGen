@@ -19,6 +19,7 @@ Let a Salesforce Flow make a document when a business event happens.
 | **Save to Record**         | `True`                                                      |
 | **Document Title**         | An optional title you build from the record                 |
 | **Output Format Override** | Leave blank for the template's default                      |
+| **Draft (watermarked)**    | `True` for a [draft](#draft-documents); blank for a final   |
 
 6. Store **Success**, **Error Message**, **Content Document ID**, and **Content Version ID** outputs.
 7. Add a Decision: continue only when **Success = True**.

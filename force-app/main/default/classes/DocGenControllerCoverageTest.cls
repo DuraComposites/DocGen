@@ -135,7 +135,7 @@ private class DocGenControllerCoverageTest {
         );
 
         Test.startTest();
-        Id jobId = DocGenController.generatePdfAsync(tmpl.Id, acct.Id);
+        Id jobId = DocGenController.generatePdfAsync(tmpl.Id, acct.Id, null);
         Test.stopTest();
         System.assertNotEquals(null, jobId, 'generatePdfAsync should return AsyncApexJob Id');
     }

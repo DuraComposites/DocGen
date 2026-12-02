@@ -576,7 +576,7 @@
             "minutes": 4,
             "summary": "Choose a template, create the file, and find it again.",
             "sources": ["force-app/main/default/lwc/docGenRunner"],
-            "related": ["document-packets", "document-buttons", "name-documents"],
+            "related": ["document-packets", "document-buttons", "name-documents", "draft-documents"],
             "aliases": [
                 "8-document-generation",
                 "81-from-a-record-page-single-doc",
@@ -587,6 +587,27 @@
                 "version": "3.60.0",
                 "date": "2026-10-24",
                 "method": "org-and-source"
+            }
+        },
+        {
+            "slug": "draft-documents",
+            "title": "Generate a draft or a final PDF",
+            "group": "generate",
+            "audience": "Everyone",
+            "minutes": 5,
+            "summary": "Mark a PDF as a watermarked DRAFT when you generate it, and keep drafts out of e-sign.",
+            "sources": [
+                "force-app/main/default/classes/DocGenDraftDocuments.cls",
+                "force-app/main/default/lwc/docGenRunner",
+                "force-app/main/default/lwc/docGenDraftWatermarkSetting",
+                "force-app/main/default/classes/DocGenFlowAction.cls"
+            ],
+            "related": ["generate-document", "images-and-assets", "flow-generate", "manage-signatures"],
+            "aliases": ["draft", "watermark-draft"],
+            "review": {
+                "version": "1.4.0",
+                "date": "2026-12-02",
+                "method": "source"
             }
         },
         {

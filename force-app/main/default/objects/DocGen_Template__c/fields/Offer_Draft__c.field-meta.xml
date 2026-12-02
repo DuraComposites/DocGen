@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Offer_Draft__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description
+    >When true and the template produces PDF, the runner asks the user to choose Draft (watermarked) or Final before generating. A draft carries the draft watermark set in DocGen Assets and is saved as "DRAFT - title". Drafts can never be sent for signature.</description>
+    <externalId>false</externalId>
+    <inlineHelpText
+    >Ask "Draft (watermarked) or Final?" when this template generates a PDF. Needs a draft watermark set in DocGen Assets.</inlineHelpText>
+    <label>Offer Draft</label>
+    <trackTrending>false</trackTrending>
+    <type>Checkbox</type>
+</CustomField>

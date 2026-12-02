@@ -1,4 +1,5 @@
 <template>
+    <!-- Modified by Dura Composites Ltd. -->
     <div class="slds-var-p-around_small">
         <div class="asset-sections slds-tabs_default slds-var-m-bottom_medium" role="tablist">
             <button class={imagesSectionClass} role="tab" aria-selected={isImagesSection} onclick={showImagesSection}>
@@ -35,6 +36,8 @@
         </template>
 
         <template if:true={isImagesSection}>
+            <!-- Dura #29: draft watermark setting -->
+            <c-doc-gen-draft-watermark-setting></c-doc-gen-draft-watermark-setting>
             <!-- Toolbar -->
             <div class="slds-grid slds-grid_align-spread slds-var-m-bottom_x-small">
                 <div class="slds-text-body_small slds-text-color_weak slds-align-middle">

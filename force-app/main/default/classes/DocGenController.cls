@@ -2280,6 +2280,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
                 'Category__c',
                 'Sort_Order__c',
                 'Lock_Output_Format__c',
+                'Offer_Draft__c',
                 'Specific_Record_Ids__c',
                 'Required_Permission_Sets__c',
                 'Record_Filter__c',
@@ -2300,6 +2301,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
                 Category__c,
                 Sort_Order__c,
                 Lock_Output_Format__c,
+                Offer_Draft__c,
                 Specific_Record_Ids__c,
                 Required_Permission_Sets__c,
                 Record_Filter__c,
@@ -2751,6 +2753,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
                 'Is_Default__c',
                 'Sort_Order__c',
                 'Lock_Output_Format__c',
+                'Offer_Draft__c',
                 'Specific_Record_Ids__c',
                 'Required_Permission_Sets__c',
                 'Record_Filter__c',
@@ -2792,6 +2795,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
                 Is_Default__c,
                 Sort_Order__c,
                 Lock_Output_Format__c,
+                Offer_Draft__c,
                 Specific_Record_Ids__c,
                 Required_Permission_Sets__c,
                 Record_Filter__c,
@@ -2850,6 +2854,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
                 'Is_Default__c',
                 'Sort_Order__c',
                 'Lock_Output_Format__c',
+                'Offer_Draft__c',
                 'Specific_Record_Ids__c',
                 'Required_Permission_Sets__c',
                 'Record_Filter__c',
@@ -2892,6 +2897,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
                 Is_Default__c,
                 Sort_Order__c,
                 Lock_Output_Format__c,
+                Offer_Draft__c,
                 Specific_Record_Ids__c,
                 Required_Permission_Sets__c,
                 Record_Filter__c,
@@ -3069,6 +3075,10 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
             if (fields.containsKey('Lock_Output_Format__c')) {
                 template.Lock_Output_Format__c = (Boolean) fields.get('Lock_Output_Format__c');
             }
+            // Dura #29: the template offers a Draft (watermarked) / Final choice
+            if (fields.containsKey('Offer_Draft__c')) {
+                template.Offer_Draft__c = fields.get('Offer_Draft__c') == true;
+            }
             if (fields.containsKey('Specific_Record_Ids__c')) {
                 template.Specific_Record_Ids__c = (String) fields.get('Specific_Record_Ids__c');
             }
@@ -3223,6 +3233,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
                     'Output_Format__c',
                     'Sort_Order__c',
                     'Lock_Output_Format__c',
+                    'Offer_Draft__c',
                     'Specific_Record_Ids__c',
                     'Required_Permission_Sets__c',
                     'Record_Filter__c',
@@ -5346,9 +5357,17 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
      * job completes (typically under a minute even for large PDFs).
      */
     @AuraEnabled
-    public static Id generatePdfAsync(Id templateId, Id recordId) {
+    public static Id generatePdfAsync(Id templateId, Id recordId, Boolean isDraft) {
+        // Dura #29: check a draft can be made before queueing, so the user sees why not.
+        if (isDraft == true) {
+            try {
+                DocGenDraftDocuments.validate(templateId, null);
+            } catch (DocGenException e) {
+                throw DocGenService.ahe(e);
+            }
+        }
         try {
-            return System.enqueueJob(new DocGenPdfSaveQueueable(templateId, recordId));
+            return System.enqueueJob(new DocGenPdfSaveQueueable(templateId, recordId, isDraft == true));
         } catch (Exception e) {
             throw DocGenService.ahe(e, 'Error queueing PDF generation.');
         }
@@ -5405,8 +5424,18 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
         Id recordId,
         Boolean saveToRecord,
         Map<String, String> chartCvMap,
-        Map<String, String> chartBucketMap
+        Map<String, String> chartBucketMap,
+        Boolean isDraft
     ) {
+        // Dura #29: a draft render (watermark + "DRAFT - " title). Refused before any work
+        // when the template can't make a draft or no draft watermark is set.
+        if (isDraft == true) {
+            try {
+                DocGenDraftDocuments.begin(templateId, null);
+            } catch (DocGenException e) {
+                throw DocGenService.ahe(e);
+            }
+        }
         // chartCvMap (#117): signature → CV Id map for charts the LWC pre-
         // rasterized to PNG. Null for non-chart templates and legacy callers
         // that haven't been updated.
@@ -5431,6 +5460,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
             throw DocGenService.ahe(e, 'Error generating PDF document. Please check the template configuration.');
         } finally {
             DocGenService.endChartContext();
+            DocGenDraftDocuments.end();
         }
     }
 
@@ -8274,6 +8304,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
                     'Test_Record_Id__c',
                     'Sort_Order__c',
                     'Lock_Output_Format__c',
+                    'Offer_Draft__c',
                     'Specific_Record_Ids__c',
                     'Required_Permission_Sets__c',
                     'Record_Filter__c',
@@ -8314,6 +8345,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
                     Test_Record_Id__c,
                     Sort_Order__c,
                     Lock_Output_Format__c,
+                    Offer_Draft__c,
                     Specific_Record_Ids__c,
                     Required_Permission_Sets__c,
                     Record_Filter__c,
@@ -8385,6 +8417,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
             tmplData.put('Test_Record_Id__c', tmpl.Test_Record_Id__c);
             tmplData.put('Sort_Order__c', tmpl.Sort_Order__c);
             tmplData.put('Lock_Output_Format__c', tmpl.Lock_Output_Format__c);
+            tmplData.put('Offer_Draft__c', tmpl.Offer_Draft__c);
             tmplData.put('Specific_Record_Ids__c', tmpl.Specific_Record_Ids__c);
             tmplData.put('Required_Permission_Sets__c', tmpl.Required_Permission_Sets__c);
             tmplData.put('Record_Filter__c', tmpl.Record_Filter__c);
@@ -8619,6 +8652,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
                 tmpl.Sort_Order__c = Decimal.valueOf(String.valueOf(sortOrderObj));
             }
             tmpl.Lock_Output_Format__c = tmplData.get('Lock_Output_Format__c') == true;
+            tmpl.Offer_Draft__c = tmplData.get('Offer_Draft__c') == true;
             tmpl.Specific_Record_Ids__c = (String) tmplData.get('Specific_Record_Ids__c');
             tmpl.Required_Permission_Sets__c = (String) tmplData.get('Required_Permission_Sets__c');
             tmpl.Record_Filter__c = (String) tmplData.get('Record_Filter__c');
@@ -8681,6 +8715,7 @@ public with sharing class DocGenController { // NOPMD ExcessivePublicCount — c
                     'Test_Record_Id__c',
                     'Sort_Order__c',
                     'Lock_Output_Format__c',
+                    'Offer_Draft__c',
                     'Specific_Record_Ids__c',
                     'Required_Permission_Sets__c',
                     'Record_Filter__c',

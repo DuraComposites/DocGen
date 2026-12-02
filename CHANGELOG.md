@@ -8,6 +8,10 @@ DocGen is Dura Composites' fork of Portwood, packaged as the managed package `Do
 
 Install in a sandbox: `https://test.salesforce.com/packaging/installPackage.apexp?p0=<Id>`. In production, replace `test` with `login`.
 
+### Unreleased
+
+- **Draft documents ([#29](https://github.com/DuraComposites/DocGen/issues/29)).** When a template has **Offer Draft** ticked and makes a PDF, the runner asks **Draft (watermarked)** or **Final**, with no default. A draft prints the org's draft watermark (a Shared Asset chosen in **DocGen → Assets → Draft watermark**) on every page instead of the template's own, and is saved as `DRAFT - <title>`. Finals keep their normal name. **Generate Document** (Flow) has a new **Draft (watermarked)** input. Drafts never go into e-sign: the record-PDF picker hides them and the server refuses them. With no watermark set, a draft fails with a clear message rather than producing an unwatermarked PDF. PDF only; bulk, packets and very large background documents stay Final. Guide: [Generate a draft or a final PDF](UserGuide.md#draft-documents).
+
 ### DocGen 1.3.0: Microsoft 365 sending, DocGen User can send
 
 Released 2026-11-26 · `04tQ500000CvOptIAF` (build 1.3.0-3) · [install](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tQ500000CvOptIAF) · [#17](https://github.com/DuraComposites/DocGen/pull/17), [#18](https://github.com/DuraComposites/DocGen/pull/18), [#19](https://github.com/DuraComposites/DocGen/pull/19), [#20](https://github.com/DuraComposites/DocGen/pull/20)

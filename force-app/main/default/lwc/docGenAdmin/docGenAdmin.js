@@ -126,6 +126,7 @@ import IS_DEFAULT_FIELD from '@salesforce/schema/DocGen_Template__c.Is_Default__
 // 1.47 — runner visibility & sort
 import SORT_ORDER_FIELD from '@salesforce/schema/DocGen_Template__c.Sort_Order__c';
 import LOCK_OUTPUT_FORMAT_FIELD from '@salesforce/schema/DocGen_Template__c.Lock_Output_Format__c';
+import OFFER_DRAFT_FIELD from '@salesforce/schema/DocGen_Template__c.Offer_Draft__c';
 import SPECIFIC_RECORD_IDS_FIELD from '@salesforce/schema/DocGen_Template__c.Specific_Record_Ids__c';
 import REQUIRED_PERM_SETS_FIELD from '@salesforce/schema/DocGen_Template__c.Required_Permission_Sets__c';
 import RECORD_FILTER_FIELD from '@salesforce/schema/DocGen_Template__c.Record_Filter__c';
@@ -271,6 +272,7 @@ const F = {
     // 1.47 — runner visibility & sort
     SortOrder: SORT_ORDER_FIELD.fieldApiName,
     LockOutputFormat: LOCK_OUTPUT_FORMAT_FIELD.fieldApiName,
+    OfferDraft: OFFER_DRAFT_FIELD.fieldApiName,
     SpecificRecordIds: SPECIFIC_RECORD_IDS_FIELD.fieldApiName,
     RequiredPermSets: REQUIRED_PERM_SETS_FIELD.fieldApiName,
     RecordFilter: RECORD_FILTER_FIELD.fieldApiName,
@@ -521,6 +523,7 @@ export default class DocGenAdmin extends NavigationMixin(LightningElement) {
     // 1.47 — runner visibility & sort
     editTemplateSortOrder;
     editTemplateLockOutputFormat = false;
+    editTemplateOfferDraft = false; // Dura #29
     // #verification — template-level defaults (tri-state: Inherit / Required|Off / Yes|No)
     @track editTemplateSignerVerification = 'Inherit';
     // PHD-9 — stable developer key for Flow lookups
@@ -3973,6 +3976,9 @@ export default class DocGenAdmin extends NavigationMixin(LightningElement) {
     handleEditLockOutputChange(event) {
         this.editTemplateLockOutputFormat = event.target.checked;
     }
+    handleEditOfferDraftChange(event) {
+        this.editTemplateOfferDraft = event.target.checked;
+    }
     handleEditSpecificRecordIdsChange(event) {
         this.editTemplateSpecificRecordIds = event.detail.value;
     }
@@ -5521,6 +5527,7 @@ export default class DocGenAdmin extends NavigationMixin(LightningElement) {
             this.editTemplateIsDefault = row[F.IsDefault] || false;
             this.editTemplateSortOrder = row[F.SortOrder];
             this.editTemplateLockOutputFormat = row[F.LockOutputFormat] || false;
+            this.editTemplateOfferDraft = row[F.OfferDraft] === true;
             this.editTemplateSignerVerification = row[F.SignerVerification] || 'Inherit';
             this.editTemplatePrefillSignerEmail = row[F.PrefillSignerEmail] || 'Inherit';
             this.editTemplateHideDecline = row[F.HideSignerDecline] === true;
@@ -5651,6 +5658,7 @@ export default class DocGenAdmin extends NavigationMixin(LightningElement) {
             this.editTemplateIsDefault,
             this.editTemplateSortOrder,
             this.editTemplateLockOutputFormat,
+            this.editTemplateOfferDraft,
             this.editTemplateSpecificRecordIds,
             this.editTemplateRequiredPermissionSets,
             this.editTemplateRecordFilter,
@@ -6276,6 +6284,7 @@ export default class DocGenAdmin extends NavigationMixin(LightningElement) {
             Is_Default__c: this.editTemplateIsDefault,
             Sort_Order__c: this.editTemplateSortOrder,
             Lock_Output_Format__c: this.editTemplateLockOutputFormat,
+            Offer_Draft__c: this.editTemplateOfferDraft,
             Specific_Record_Ids__c: this.editTemplateSpecificRecordIds,
             Required_Permission_Sets__c: this.editTemplateRequiredPermissionSets,
             Record_Filter__c: this.editTemplateRecordFilter,
@@ -6380,6 +6389,7 @@ export default class DocGenAdmin extends NavigationMixin(LightningElement) {
             Is_Default__c: this.editTemplateIsDefault,
             Sort_Order__c: this.editTemplateSortOrder,
             Lock_Output_Format__c: this.editTemplateLockOutputFormat,
+            Offer_Draft__c: this.editTemplateOfferDraft,
             Specific_Record_Ids__c: this.editTemplateSpecificRecordIds,
             Required_Permission_Sets__c: this.editTemplateRequiredPermissionSets,
             Record_Filter__c: this.editTemplateRecordFilter,

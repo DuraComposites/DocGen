@@ -1624,6 +1624,10 @@ public with sharing class DocGenSignatureSenderController {
             ORDER BY ContentDocument.Title ASC
             LIMIT 500
         ]) {
+            // Dura #29: drafts can't be sent for signature, so the picker leaves them out.
+            if (DocGenDraftDocuments.isDraftTitle(link.ContentDocument.Title)) {
+                continue;
+            }
             Long size = link.ContentDocument.ContentSize == null ? 0 : link.ContentDocument.ContentSize;
             files.add(
                 new Map<String, Object>{
