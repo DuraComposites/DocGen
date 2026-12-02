@@ -31,6 +31,8 @@ public with sharing class DocGenEmailTemplateController {
             'SecurityNote',
             'SignatureUrl',
             'ExpirationHours',
+            'ExpirationDate',
+            'ExpirationDateTime',
             'LogoUrl'
         },
         DocGenEmailTemplateService.TYPE_REMINDER => new List<String>{
@@ -45,6 +47,8 @@ public with sharing class DocGenEmailTemplateController {
             'SecurityNote',
             'SignatureUrl',
             'ExpirationHours',
+            'ExpirationDate',
+            'ExpirationDateTime',
             'LogoUrl'
         },
         DocGenEmailTemplateService.TYPE_PIN => new List<String>{
@@ -58,15 +62,26 @@ public with sharing class DocGenEmailTemplateController {
             'SignerName',
             'RoleName',
             'RequestId',
+            'RecordUrl',
+            'RequestUrl',
             'CompanyName',
             'LogoUrl'
         },
-        DocGenEmailTemplateService.TYPE_ALL_SIGNED => new List<String>{ 'RequestId', 'CompanyName', 'LogoUrl' },
+        DocGenEmailTemplateService.TYPE_ALL_SIGNED => new List<String>{
+            'Message',
+            'RequestId',
+            'RecordUrl',
+            'RequestUrl',
+            'CompanyName',
+            'LogoUrl'
+        },
         DocGenEmailTemplateService.TYPE_DECLINED => new List<String>{
             'SignerName',
             'RoleName',
             'Message',
             'RequestId',
+            'RecordUrl',
+            'RequestUrl',
             'CompanyName',
             'LogoUrl'
         },
@@ -86,6 +101,26 @@ public with sharing class DocGenEmailTemplateController {
             'CompanyName',
             'LogoUrl'
         }
+    };
+
+    // Dura #24 — {#if Flag} flags offered per type. HasMessage works on every type
+    // that has a {Message}; RequiresVerification only where DocGen knows the
+    // request's verification setting. #25 will add IsSigner / IsCopy / IsDraft.
+    private static final Map<String, List<String>> TYPE_FLAGS = new Map<String, List<String>>{
+        DocGenEmailTemplateService.TYPE_REQUEST => new List<String>{
+            DocGenEmailTemplateService.FLAG_REQUIRES_VERIFICATION,
+            DocGenEmailTemplateService.FLAG_HAS_MESSAGE
+        },
+        DocGenEmailTemplateService.TYPE_REMINDER => new List<String>{
+            DocGenEmailTemplateService.FLAG_REQUIRES_VERIFICATION,
+            DocGenEmailTemplateService.FLAG_HAS_MESSAGE
+        },
+        DocGenEmailTemplateService.TYPE_PIN => new List<String>(),
+        DocGenEmailTemplateService.TYPE_SIGNER_COMPLETED => new List<String>(),
+        DocGenEmailTemplateService.TYPE_ALL_SIGNED => new List<String>{ DocGenEmailTemplateService.FLAG_HAS_MESSAGE },
+        DocGenEmailTemplateService.TYPE_DECLINED => new List<String>{ DocGenEmailTemplateService.FLAG_HAS_MESSAGE },
+        DocGenEmailTemplateService.TYPE_REVOKED => new List<String>{ DocGenEmailTemplateService.FLAG_HAS_MESSAGE },
+        DocGenEmailTemplateService.TYPE_COMPLETION => new List<String>()
     };
 
     /**
@@ -200,7 +235,8 @@ public with sharing class DocGenEmailTemplateController {
                     'isActive' => r == null ? true : r.Is_Active__c,
                     'hasRecord' => r != null,
                     'isBrandSpecific' => isBrandSpecific,
-                    'tokens' => TYPE_TOKENS.get(type)
+                    'tokens' => TYPE_TOKENS.get(type),
+                    'flags' => TYPE_FLAGS.get(type)
                 }
             );
         }
@@ -454,11 +490,27 @@ public with sharing class DocGenEmailTemplateController {
         ensureAssetDeliveriesForBody((String) data.get('bodyHtml'));
         DocGenEmailTemplateService.RenderedEmail r = DocGenEmailTemplateService.renderWith(
             buildDef(data),
-            sampleTokens((String) data.get('type')),
+            withPreviewFlags(sampleTokens((String) data.get('type')), data.get('previewFlags')),
             null,
             parsedBrandId(data)
         );
         return r;
+    }
+
+    /**
+     * Dura #24 — the editor's flag switches ({flagName: true|false}) override the
+     * sample flags, so an admin can preview each branch of a {#if} block.
+     */
+    @TestVisible
+    private static Map<String, String> withPreviewFlags(Map<String, String> tokens, Object previewFlags) {
+        if (!(previewFlags instanceof Map<Object, Object>) && !(previewFlags instanceof Map<String, Object>)) {
+            return tokens;
+        }
+        Map<String, Object> flags = (Map<String, Object>) JSON.deserializeUntyped(JSON.serialize(previewFlags));
+        for (String flag : flags.keySet()) {
+            DocGenEmailTemplateService.putFlag(tokens, flag, flags.get(flag) == true);
+        }
+        return tokens;
     }
 
     /** Sends a test email of the unsaved editor values to the given address via the OWA. */
@@ -481,7 +533,7 @@ public with sharing class DocGenEmailTemplateController {
         }
         DocGenEmailTemplateService.RenderedEmail rendered = DocGenEmailTemplateService.renderWith(
             buildDef(data),
-            sampleTokens((String) data.get('type')),
+            withPreviewFlags(sampleTokens((String) data.get('type')), data.get('previewFlags')),
             null,
             brandId
         );
@@ -528,8 +580,12 @@ public with sharing class DocGenEmailTemplateController {
     }
 
     /** Realistic placeholder values so previews/tests look like a real send. */
+    @TestVisible
     private static Map<String, String> sampleTokens(String type) {
-        return new Map<String, String>{
+        // Dura #23 — a link sent now with the org default lifetime.
+        Datetime sampleExpiry = System.now().addHours(DocGenSignatureExpiry.defaultHours());
+        String orgUrl = URL.getOrgDomainUrl().toExternalForm();
+        Map<String, String> tokens = new Map<String, String>{
             'SignerName' => 'Jordan Rivera',
             'SignerEmail' => 'jordan.rivera@example.com',
             'RoleName' => 'Authorized Signer',
@@ -537,10 +593,23 @@ public with sharing class DocGenEmailTemplateController {
             'SenderName' => UserInfo.getName(),
             'SignatureUrl' => 'https://example.com/sign?token=SAMPLE-TOKEN',
             'ExpirationHours' => String.valueOf(DocGenSignatureExpiry.defaultHours()),
+            'ExpirationDate' => DocGenSignatureExpiry.formatDate(sampleExpiry),
+            'ExpirationDateTime' => DocGenSignatureExpiry.formatDateTime(sampleExpiry),
             'ExpirationMinutes' => '15',
             'Pin' => '481627',
             'RequestId' => 'a0X000000000SAMPLE',
+            // Dura #27 — sample links on the org's own domain.
+            'RecordUrl' => orgUrl + '/lightning/r/Account/001000000000SAMPLE/view',
+            'RequestUrl' => orgUrl + '/lightning/r/DocGen_Signature_Request__c/a0X000000000SAMPLE/view',
             'Message' => DocGenEmailTemplateService.defaultMessage(type)
         };
+        // Dura #24 — both flags on by default; the editor switches flip them.
+        List<String> flags = TYPE_FLAGS.get(type);
+        if (flags != null) {
+            for (String flag : flags) {
+                DocGenEmailTemplateService.putFlag(tokens, flag, true);
+            }
+        }
+        return tokens;
     }
 }

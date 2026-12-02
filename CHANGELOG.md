@@ -8,6 +8,15 @@ DocGen is Dura Composites' fork of Portwood, packaged as the managed package `Do
 
 Install in a sandbox: `https://test.salesforce.com/packaging/installPackage.apexp?p0=<Id>`. In production, replace `test` with `login`.
 
+### Unreleased: signature email tokens
+
+Not yet built or released.
+
+- **`{ExpirationDate}` and `{ExpirationDateTime}`** in the request and reminder emails: the day (and time) the signing link stops working, in the org's time zone. `{ExpirationHours}` still works.
+- **Conditional sections** in email templates: `{#if Flag}…{/if}` and `{#if !Flag}…{/if}` in the subject, HTML and plain text. Flags `RequiresVerification` and `HasMessage`. The editor lists them and previews each branch.
+- **Completion Confirmation replies go to the request creator,** like the request, reminder and revoked emails, instead of the org-wide address.
+- **`{RecordUrl}` and `{RequestUrl}`** in Signer Completed, All Signatures Complete and Signer Declined: links to the source record and the signature request.
+
 ### DocGen 1.3.0: Microsoft 365 sending, DocGen User can send
 
 Released 2026-11-26 · `04tQ500000CvOptIAF` (build 1.3.0-3) · [install](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tQ500000CvOptIAF) · [#17](https://github.com/DuraComposites/DocGen/pull/17), [#18](https://github.com/DuraComposites/DocGen/pull/18), [#19](https://github.com/DuraComposites/DocGen/pull/19), [#20](https://github.com/DuraComposites/DocGen/pull/20)

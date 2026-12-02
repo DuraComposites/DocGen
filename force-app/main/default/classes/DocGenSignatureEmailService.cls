@@ -16,6 +16,15 @@
 // capability is the validated signing token upstream, not record sharing.
 public without sharing class DocGenSignatureEmailService {
     /**
+     * Dura — test seam. When a test sets this to a list, the request/reminder,
+     * completion and sender-notification paths add their messages here instead
+     * of sending them, so tests can read Reply-To, subject and body (scratch and
+     * packaging orgs have no Org-Wide Email Address to send from).
+     */
+    @TestVisible
+    private static List<Messaging.SingleEmailMessage> capturedForTest;
+
+    /**
      * Data wrapper for each signer email to send.
      */
     public class SignerEmail {
@@ -116,27 +125,30 @@ public without sharing class DocGenSignatureEmailService {
     }
 
     /**
-     * The request's stamped Expires_At__c, or null (legacy request / no requestId).
-     * FLS-guard + SYSTEM_MODE (internal config read; USER_MODE on a new packaged
-     * field breaks the namespaced build and guest senders lack request read).
+     * The request fields the request/reminder tokens and flags need: stamped
+     * Expires_At__c (null on legacy requests), CreatedDate (the legacy expiry
+     * base) and the resolved Require_Email_Verification__c. null when there is
+     * no requestId. FLS-guard + SYSTEM_MODE (internal config read; USER_MODE on a
+     * new packaged field breaks the namespaced build and guest senders lack
+     * request read).
      */
-    private static Datetime requestExpiresAt(Id requestId) {
+    private static DocGen_Signature_Request__c requestContext(Id requestId) {
         if (requestId == null) {
             return null;
         }
         DocGenFlsGuard.guestAssertAccessible(
             DocGen_Signature_Request__c.sObjectType,
-            new Set<String>{ 'Expires_At__c' }
+            new Set<String>{ 'Expires_At__c', 'Require_Email_Verification__c' }
         );
         /* code-analyzer-suppress ApexFlsViolation */
         List<DocGen_Signature_Request__c> reqs = [
-            SELECT Expires_At__c
+            SELECT Expires_At__c, CreatedDate, Require_Email_Verification__c
             FROM DocGen_Signature_Request__c
             WHERE Id = :requestId
             WITH SYSTEM_MODE
             LIMIT 1
         ];
-        return reqs.isEmpty() ? null : reqs[0].Expires_At__c;
+        return reqs.isEmpty() ? null : reqs[0];
     }
 
     // Internal previews never deliver invitations, reminders, or completion notices.
@@ -233,9 +245,28 @@ public without sharing class DocGenSignatureEmailService {
         }
         // {ExpirationHours} reflects the request's actual signing window (stamped
         // Expires_At__c, or the legacy 48h when no requestId / no stamp).
-        String expirationHours = String.valueOf(DocGenSignatureExpiry.effectiveHours(requestExpiresAt(requestId)));
+        DocGen_Signature_Request__c ctx = requestContext(requestId);
+        Datetime expiresAt = ctx == null ? null : ctx.Expires_At__c;
+        String expirationHours = String.valueOf(DocGenSignatureExpiry.effectiveHours(expiresAt));
+        // Dura #23 — the same moment as a date, in the org's time zone.
+        Datetime effectiveExpiry = DocGenSignatureExpiry.effectiveExpiry(
+            expiresAt,
+            ctx == null ? null : ctx.CreatedDate
+        );
+        String expirationDate = DocGenSignatureExpiry.formatDate(effectiveExpiry);
+        String expirationDateTime = DocGenSignatureExpiry.formatDateTime(effectiveExpiry);
+        // Dura #24 — the same rule the signing page uses: blank means required.
+        Boolean requiresVerification = ctx == null || ctx.Require_Email_Verification__c != false;
 
         String defaultMessage = DocGenEmailTemplateService.defaultMessage(templateType);
+        // Dura #24 — HasMessage: the sender typed a message, or a configured
+        // default applies (the template's Default Email Message or the org's
+        // Signature Email Message). The package's own generic line does not count.
+        Boolean hasMessage = String.isNotBlank(messageOverride);
+        DocGen_Settings__c msgSettings = DocGen_Settings__c.getOrgDefaults();
+        if (msgSettings != null && String.isNotBlank(msgSettings.Signature_Email_Message__c)) {
+            hasMessage = true;
+        }
         // #208 — when the sender supplied no message, a Default_Email_Message__c on
         // the request's document template beats the generic type default. A send-time
         // override (handled inside render) still wins over both.
@@ -243,6 +274,7 @@ public without sharing class DocGenSignatureEmailService {
             String tplDefault = templateDefaultMessage(requestId);
             if (String.isNotBlank(tplDefault)) {
                 defaultMessage = tplDefault;
+                hasMessage = true;
             }
         }
 
@@ -257,8 +289,16 @@ public without sharing class DocGenSignatureEmailService {
                 'SenderName' => senderName,
                 'SignatureUrl' => signer.signatureUrl,
                 'ExpirationHours' => expirationHours,
+                'ExpirationDate' => expirationDate,
+                'ExpirationDateTime' => expirationDateTime,
                 'Message' => defaultMessage
             };
+            DocGenEmailTemplateService.putFlag(
+                tokens,
+                DocGenEmailTemplateService.FLAG_REQUIRES_VERIFICATION,
+                requiresVerification
+            );
+            DocGenEmailTemplateService.putFlag(tokens, DocGenEmailTemplateService.FLAG_HAS_MESSAGE, hasMessage);
             DocGenEmailTemplateService.RenderedEmail rendered = DocGenEmailTemplateService.render(
                 templateType,
                 tokens,
@@ -310,6 +350,10 @@ public without sharing class DocGenSignatureEmailService {
             return;
         }
 
+        if (capturedForTest != null) {
+            capturedForTest.addAll(emails);
+            return;
+        }
         if (!emails.isEmpty()) {
             List<Messaging.SendEmailResult> results = Messaging.sendEmail(emails, false);
             List<String> statusParts = new List<String>();
@@ -560,16 +604,25 @@ public without sharing class DocGenSignatureEmailService {
         try {
             DocGenFlsGuard.guestAssertAccessible(
                 DocGen_Signature_Request__c.sObjectType,
-                new Set<String>{ 'CreatedById' }
+                new Set<String>{ 'CreatedById', 'Related_Record_Id__c' }
             );
             /* code-analyzer-suppress ApexFlsViolation, DatabaseOperationsMustUseWithSharing */
             DocGen_Signature_Request__c req = [
-                SELECT CreatedById
+                SELECT CreatedById, Related_Record_Id__c
                 FROM DocGen_Signature_Request__c
                 WHERE Id = :requestId
                 WITH SYSTEM_MODE
                 LIMIT 1
             ]; // NOPMD
+
+            // Dura #27 — clickable links for the sender, beside the raw {RequestId}.
+            tokens = tokens == null ? new Map<String, String>() : tokens.clone();
+            if (!tokens.containsKey('RecordUrl')) {
+                tokens.put('RecordUrl', recordUrl(req.Related_Record_Id__c));
+            }
+            if (!tokens.containsKey('RequestUrl')) {
+                tokens.put('RequestUrl', recordUrl(requestId));
+            }
 
             DocGenFlsGuard.guestAssertAccessible(User.sObjectType, new Set<String>{ 'Email' });
             /* code-analyzer-suppress ApexFlsViolation, DatabaseOperationsMustUseWithSharing */
@@ -609,6 +662,10 @@ public without sharing class DocGenSignatureEmailService {
                 email.setOrgWideEmailAddressId(owaId);
             }
 
+            if (capturedForTest != null) {
+                capturedForTest.add(email);
+                return;
+            }
             Messaging.sendEmail(new List<Messaging.SingleEmailMessage>{ email }, false);
         } catch (Exception e) {
             System.debug(LoggingLevel.WARN, 'DocGen: Sender notification failed: ' + e.getMessage());
@@ -643,12 +700,13 @@ public without sharing class DocGenSignatureEmailService {
         try {
             DocGenFlsGuard.guestAssertAccessible(
                 DocGen_Signature_Request__c.sObjectType,
-                new Set<String>{ 'Template__c' }
+                new Set<String>{ 'Template__c', 'CreatedById' }
             );
             /* code-analyzer-suppress ApexFlsViolation, DatabaseOperationsMustUseWithSharing */
             DocGen_Signature_Request__c req = [
                 SELECT
                     Template__c,
+                    CreatedById,
                     (
                         SELECT Signer_Name__c, Signer_Email__c
                         FROM Signers__r
@@ -684,6 +742,10 @@ public without sharing class DocGenSignatureEmailService {
             // Dura: the document's own title (Document Title Format), not the template name.
             String docTitle = DocGenSignatureService.documentTitleFor(req.Id);
 
+            // Dura #26 — replies reach the request creator, as on the request,
+            // reminder and revoked emails, not the (often no-reply) OWA.
+            String replyTo = creatorReplyTo(req.CreatedById);
+
             List<Messaging.SingleEmailMessage> emails = new List<Messaging.SingleEmailMessage>();
             for (DocGen_Signer__c s : req.Signers__r) {
                 if (String.isBlank(s.Signer_Email__c)) {
@@ -704,10 +766,17 @@ public without sharing class DocGenSignatureEmailService {
                 }
                 email.setSaveAsActivity(false);
                 email.setOrgWideEmailAddressId(owaId);
+                if (replyTo != null) {
+                    email.setReplyTo(replyTo);
+                }
                 if (attachment != null) {
                     email.setFileAttachments(new List<Messaging.EmailFileAttachment>{ attachment });
                 }
                 emails.add(email);
+            }
+            if (capturedForTest != null) {
+                capturedForTest.addAll(emails);
+                return;
             }
             if (!emails.isEmpty()) {
                 Messaging.sendEmail(emails, false);
@@ -747,6 +816,58 @@ public without sharing class DocGenSignatureEmailService {
     // =========================================================================
     // Shared helpers
     // =========================================================================
+
+    /**
+     * Dura #26 — the request creator's email for Reply-To, or null when there is
+     * none or it is a non-routable noreply@ address (the Automated Process user's;
+     * Messaging.sendEmail rejects the whole message on it, #379). Best-effort.
+     */
+    @TestVisible
+    private static String creatorReplyTo(Id creatorId) {
+        if (creatorId == null) {
+            return null;
+        }
+        try {
+            DocGenFlsGuard.guestAssertAccessible(User.sObjectType, new Set<String>{ 'Email' });
+            /* code-analyzer-suppress ApexFlsViolation, DatabaseOperationsMustUseWithSharing */
+            List<User> users = [SELECT Email FROM User WHERE Id = :creatorId WITH SYSTEM_MODE LIMIT 1]; // NOPMD
+            String email = users.isEmpty() ? null : users[0].Email;
+            if (String.isBlank(email) || email.startsWithIgnoreCase('noreply@')) {
+                return null;
+            }
+            return email;
+        } catch (Exception e) {
+            System.debug(
+                LoggingLevel.WARN,
+                'DocGen: could not resolve request creator for Reply-To: ' + e.getMessage()
+            );
+            return null;
+        }
+    }
+
+    /**
+     * Dura #27 — a Lightning record link for an Id string, built from the org's
+     * My Domain URL (the same in guest and Automated Process contexts). Blank for
+     * a blank or malformed Id, so a template never shows a broken link.
+     */
+    @TestVisible
+    private static String recordUrl(String recordId) {
+        if (String.isBlank(recordId)) {
+            return '';
+        }
+        Id parsed;
+        try {
+            parsed = Id.valueOf(recordId.trim());
+        } catch (Exception e) {
+            return '';
+        }
+        String base = URL.getOrgDomainUrl().toExternalForm();
+        Schema.SObjectType objType = parsed.getSObjectType();
+        if (objType == null) {
+            return base + '/' + parsed;
+        }
+        return base + '/lightning/r/' + objType.getDescribe().getName() + '/' + parsed + '/view';
+    }
 
     /**
      * Records a swallowed signature-email failure to DocGen_Error_Log__c so admins can
