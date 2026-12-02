@@ -1160,7 +1160,7 @@ private class DocGenControllerTests {
             Test.startTest();
             Boolean caughtException = false;
             try {
-                DocGenController.generatePdf(tpl.Id, acc.Id, false, null, null);
+                DocGenController.generatePdf(tpl.Id, acc.Id, false, null, null, null);
             } catch (AuraHandledException e) {
                 caughtException = true;
             }
@@ -1218,7 +1218,7 @@ private class DocGenControllerTests {
             insert new ContentDocumentLink(LinkedEntityId = tpl.Id, ContentDocumentId = conDocId, ShareType = 'V');
 
             Test.startTest();
-            Map<String, Object> result = DocGenController.generatePdf(tpl.Id, acc.Id, false, null, null);
+            Map<String, Object> result = DocGenController.generatePdf(tpl.Id, acc.Id, false, null, null, null);
             Test.stopTest();
 
             System.assertNotEquals(null, result, 'Result should not be null');
@@ -1277,7 +1277,7 @@ private class DocGenControllerTests {
             insert new ContentDocumentLink(LinkedEntityId = tpl.Id, ContentDocumentId = conDocId, ShareType = 'V');
 
             Test.startTest();
-            Map<String, Object> result = DocGenController.generatePdf(tpl.Id, acc.Id, true, null, null);
+            Map<String, Object> result = DocGenController.generatePdf(tpl.Id, acc.Id, true, null, null, null);
             Test.stopTest();
 
             System.assertNotEquals(null, result, 'Result should not be null');

@@ -1,0 +1,33 @@
+<template>
+    <section class="slds-box slds-box_x-small slds-var-m-bottom_medium" aria-label="Draft watermark">
+        <h2 class="slds-text-heading_small">Draft watermark</h2>
+        <p class="slds-text-body_small slds-text-color_weak slds-var-m-bottom_x-small">
+            The image printed across every page when someone generates a draft. Use a page-sized transparent PNG with
+            diagonal DRAFT text. Templates offer the Draft / Final choice when Offer Draft is ticked.
+        </p>
+        <div class="slds-grid slds-grid_vertical-align-end slds-gutters_x-small">
+            <div class="slds-col slds-grow">
+                <lightning-combobox
+                    label="Draft watermark image"
+                    placeholder="None (drafts are off)"
+                    value={assetKey}
+                    options={options}
+                    onchange={handleChange}
+                    disabled={isBusy}
+                ></lightning-combobox>
+            </div>
+            <div class="slds-col slds-grow-none">
+                <lightning-button label="Save" variant="brand" onclick={handleSave} disabled={saveDisabled}>
+                </lightning-button>
+            </div>
+            <div class="slds-col slds-grow-none">
+                <lightning-button label="Clear" onclick={handleClear} disabled={clearDisabled}></lightning-button>
+            </div>
+        </div>
+        <template lwc:if={showMissingFile}>
+            <p class="slds-text-color_error slds-text-body_small slds-var-m-top_x-small">
+                The chosen asset has no image file, so drafts will fail until one is uploaded.
+            </p>
+        </template>
+    </section>
+</template>

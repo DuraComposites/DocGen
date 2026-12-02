@@ -3961,6 +3961,17 @@
                                             class="slds-var-m-top_medium"
                                         >
                                         </lightning-input>
+                                        <lightning-input
+                                            type="toggle"
+                                            label="Offer Draft"
+                                            field-level-help="When ON and the template makes a PDF, the runner asks Draft (watermarked) or Final. Set the draft watermark in Assets."
+                                            checked={editTemplateOfferDraft}
+                                            onchange={handleEditOfferDraftChange}
+                                            message-toggle-active="Asks Draft or Final"
+                                            message-toggle-inactive="Final only"
+                                            class="slds-var-m-top_medium"
+                                        >
+                                        </lightning-input>
                                     </div>
                                     <div class="slds-col slds-size_1-of-2">
                                         <lightning-textarea

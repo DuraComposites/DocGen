@@ -66,6 +66,10 @@
                 <behavior>Edit</behavior>
                 <field>Lock_Output_Format__c</field>
             </layoutItems>
+            <layoutItems>
+                <behavior>Edit</behavior>
+                <field>Offer_Draft__c</field>
+            </layoutItems>
         </layoutColumns>
         <layoutColumns>
             <layoutItems>

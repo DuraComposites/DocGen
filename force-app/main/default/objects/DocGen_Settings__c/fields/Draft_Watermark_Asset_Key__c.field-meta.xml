@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Draft_Watermark_Asset_Key__c</fullName>
+    <description
+    >Key of the Shared Asset (an image) printed across every page of a draft PDF. Set it in DocGen, Assets, Draft watermark. Blank means drafts can't be generated.</description>
+    <externalId>false</externalId>
+    <inlineHelpText>Shared Asset key of the DRAFT watermark image. Set in DocGen, Assets.</inlineHelpText>
+    <label>Draft Watermark Asset Key</label>
+    <length>64</length>
+    <required>false</required>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

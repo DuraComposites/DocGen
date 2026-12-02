@@ -49,6 +49,14 @@ global with sharing class DocGenFlowAction { // NOPMD AvoidGlobalModifier — gl
             description='Optional. Pre-built merge data as a JSON string — bypasses the SOQL data retrieval entirely. Use this when a Flow has assembled custom data from external APIs, computed values, or cross-object aggregations and wants to render directly without persisting to records first. Shape mirrors the merge engine: {"Name":"Acme","Amount":50000,"Items":{"records":[{"Product":"Widget","Qty":2}]}}. When supplied, this takes precedence over Record ID for data — but Record ID is still used as the file attachment target if Save to Record is true.'
         )
         global String jsonData;
+
+        // Dura #29: draft documents.
+        @InvocableVariable(
+            label='Draft (watermarked)'
+            required=false
+            description='Optional. True generates a draft: the draft watermark from DocGen Assets on every page, saved as "DRAFT - <title>". PDF output only, and the template must have Offer Draft ticked. Fails if no draft watermark is set. Drafts can never be sent for signature. Blank or false generates the final document.'
+        )
+        global Boolean isDraft;
     }
 
     global class Response {
@@ -84,6 +92,9 @@ global with sharing class DocGenFlowAction { // NOPMD AvoidGlobalModifier — gl
                 }
                 if (req.templateId == null) {
                     throw new DocGenException('Provide Template ID or Template API Name.');
+                }
+                if (req.isDraft == true) {
+                    DocGenDraftDocuments.begin(req.templateId, req.outputFormatOverride);
                 }
                 Boolean useDataMap = String.isNotBlank(req.jsonData);
                 if (!useDataMap && req.recordId == null) {
@@ -127,6 +138,9 @@ global with sharing class DocGenFlowAction { // NOPMD AvoidGlobalModifier — gl
                         if (String.isBlank(title)) {
                             title = 'Generated_Document';
                         }
+                        if (DocGenDraftDocuments.isActive()) {
+                            title = DocGenDraftDocuments.draftTitle(title);
+                        }
                         ContentVersion cv = new ContentVersion();
                         cv.Title = title;
                         cv.PathOnClient = title + '.pdf';
@@ -165,6 +179,8 @@ global with sharing class DocGenFlowAction { // NOPMD AvoidGlobalModifier — gl
             } catch (Exception e) {
                 res.errorMessage = e.getMessage();
                 res.success = false;
+            } finally {
+                DocGenDraftDocuments.end();
             }
             responses.add(res);
         }

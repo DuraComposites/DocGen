@@ -74,6 +74,11 @@ global with sharing class DocGenService { // NOPMD AvoidGlobalModifier — globa
      */
     public static void applyWatermarkOverride(Id templateId) {
         DocGenHtmlRenderer.overrideWatermarkCvId = null;
+        // Dura #29: a draft render prints the org's draft watermark instead of the template's own.
+        if (DocGenDraftDocuments.isActive()) {
+            DocGenHtmlRenderer.overrideWatermarkCvId = DocGenDraftDocuments.activeWatermarkCvId();
+            return;
+        }
         if (templateId == null) {
             return;
         }
@@ -2994,7 +2999,10 @@ global with sharing class DocGenService { // NOPMD AvoidGlobalModifier — globa
 
         Blob pdfBlob = renderPdf(mr, templateId, recordId);
 
-        return new Map<String, Object>{ 'blob' => pdfBlob, 'title' => mr.docTitle };
+        return new Map<String, Object>{
+            'blob' => pdfBlob,
+            'title' => DocGenDraftDocuments.isActive() ? DocGenDraftDocuments.draftTitle(mr.docTitle) : mr.docTitle
+        };
     }
 
     /**
@@ -3086,6 +3094,10 @@ global with sharing class DocGenService { // NOPMD AvoidGlobalModifier — globa
         MergeResult mr = mergeTemplate(templateId, recordId, null, outputFormatOverride);
         if (String.isNotBlank(documentTitle)) {
             mr.docTitle = documentTitle;
+        }
+        // Dura #29: a draft is saved as "DRAFT - <title>".
+        if (DocGenDraftDocuments.isActive()) {
+            mr.docTitle = DocGenDraftDocuments.draftTitle(mr.docTitle);
         }
 
         if (mr.outputFormat == 'PDF' && mr.templateType == 'PDF') {

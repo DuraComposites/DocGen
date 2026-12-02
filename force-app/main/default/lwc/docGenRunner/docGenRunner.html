@@ -128,6 +128,31 @@
                         </template>
                     </div>
 
+                    <!-- Dura #29: Draft (watermarked) / Final, required, no default -->
+                    <div lwc:if={offersDraft} class="slds-form-element slds-var-m-bottom_medium">
+                        <label class="slds-form-element__label">
+                            <abbr class="slds-required" title="required">* </abbr>Draft or Final
+                        </label>
+                        <div class="custom-mini-pills" role="radiogroup" aria-label="Draft or Final">
+                            <template for:each={draftChoiceOptions} for:item="opt">
+                                <button
+                                    key={opt.value}
+                                    class={opt.class}
+                                    data-value={opt.value}
+                                    role="radio"
+                                    aria-checked={opt.checked}
+                                    onclick={handleDraftChoice}
+                                >
+                                    {opt.label}
+                                </button>
+                            </template>
+                        </div>
+                        <p class="slds-text-body_small slds-text-color_weak slds-var-m-top_x-small">
+                            A draft has DRAFT across every page and is saved as "DRAFT - …". Drafts can't be sent for
+                            signature.
+                        </p>
+                    </div>
+
                     <!-- PDF Merge Toggle -->
                     <template lwc:if={showMergeOption}>
                         <div class="slds-var-m-bottom_medium">

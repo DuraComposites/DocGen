@@ -46,6 +46,7 @@ import OUT_FMT_FIELD from '@salesforce/schema/DocGen_Template__c.Output_Format__
 import TYPE_FIELD from '@salesforce/schema/DocGen_Template__c.Type__c';
 import IS_DEFAULT_FIELD from '@salesforce/schema/DocGen_Template__c.Is_Default__c';
 import CATEGORY_FIELD from '@salesforce/schema/DocGen_Template__c.Category__c';
+import OFFER_DRAFT_FIELD from '@salesforce/schema/DocGen_Template__c.Offer_Draft__c';
 
 // #95 — Custom Labels so the runner UI follows the user's Salesforce language
 // (Spanish translations shipped in translations/es.translation-meta.xml).
@@ -194,6 +195,8 @@ export default class DocGenRunner extends NavigationMixin(LightningElement) {
     @track selectedChildPdfCvIds = [];
 
     _templateData = [];
+    // Dura #29: the Draft / Final choice, kept per template so switching templates asks again.
+    @track _draftChoice = { templateId: null, value: '' };
 
     // --- Modern SaaS Mode Getters ---
 
@@ -580,7 +583,50 @@ export default class DocGenRunner extends NavigationMixin(LightningElement) {
     }
 
     get isGenerateDisabled() {
-        return !this.selectedTemplateId || this.isLoading || this.modernOutputOptions.length === 0;
+        return (
+            !this.selectedTemplateId ||
+            this.isLoading ||
+            this.modernOutputOptions.length === 0 ||
+            (this.offersDraft && !this.draftChoice)
+        );
+    }
+
+    // --- Dura #29: Draft (watermarked) / Final ---
+
+    /** The selected template offers drafts and this run produces a PDF. */
+    get offersDraft() {
+        const t = this.selectedTemplate;
+        if (!t || !t[OFFER_DRAFT_FIELD.fieldApiName]) {
+            return false;
+        }
+        const type = t[TYPE_FIELD.fieldApiName];
+        return this.effectiveOutputFormat === 'PDF' && (type === 'Word' || type === 'HTML' || type === 'Canvas');
+    }
+
+    /** 'draft', 'final', or '' when the user hasn't chosen for this template yet. */
+    get draftChoice() {
+        return this._draftChoice.templateId === this.selectedTemplateId ? this._draftChoice.value : '';
+    }
+
+    /** True when this run is a draft. */
+    get isDraftSelected() {
+        return this.offersDraft && this.draftChoice === 'draft';
+    }
+
+    get draftChoiceOptions() {
+        const choice = this.draftChoice;
+        return [
+            { label: 'Draft (watermarked)', value: 'draft' },
+            { label: 'Final', value: 'final' }
+        ].map((o) => ({
+            ...o,
+            class: choice === o.value ? 'pill-btn active' : 'pill-btn',
+            checked: choice === o.value ? 'true' : 'false'
+        }));
+    }
+
+    handleDraftChoice(event) {
+        this._draftChoice = { templateId: this.selectedTemplateId, value: event.currentTarget.dataset.value };
     }
     get isPacketDisabled() {
         return this.packetTemplateIds.length < 1 || this.isLoading || this.modernOutputOptions.length === 0;
@@ -982,7 +1028,8 @@ export default class DocGenRunner extends NavigationMixin(LightningElement) {
                     this.showToast('Info', 'Generating and saving PDF in the background...', 'info');
                     const jobId = await generatePdfAsync({
                         templateId: this.selectedTemplateId,
-                        recordId: this.recordId
+                        recordId: this.recordId,
+                        isDraft: this.isDraftSelected
                     });
 
                     if (!this.wantsDownload) {
@@ -1008,7 +1055,8 @@ export default class DocGenRunner extends NavigationMixin(LightningElement) {
                             recordId: this.recordId,
                             saveToRecord: false,
                             chartCvMap: chartContext.map,
-                            chartBucketMap: chartContext.bucketMap || null
+                            chartBucketMap: chartContext.bucketMap || null,
+                            isDraft: this.isDraftSelected
                         });
                     } finally {
                         await this._cleanupCharts(chartContext.cvIds);
@@ -1292,7 +1340,8 @@ export default class DocGenRunner extends NavigationMixin(LightningElement) {
         const result = await generatePdf({
             templateId: this.selectedTemplateId,
             recordId: this.recordId,
-            saveToRecord: false
+            saveToRecord: false,
+            isDraft: this.isDraftSelected
         });
         if (!result || !result.base64) {
             throw new Error('Template PDF generation returned empty result.');
@@ -1984,6 +2033,14 @@ export default class DocGenRunner extends NavigationMixin(LightningElement) {
     }
 
     async _assembleGiantQueryPdf(giantRelationship, childCounts, childNodeConfig) {
+        // Dura #29: the large-document batch path has no draft render yet.
+        if (this.isDraftSelected) {
+            this.isLoading = false;
+            this.loadingMessage = '';
+            this.error =
+                'This document has too many rows to generate as a draft. Choose Final, or generate it from a smaller record.';
+            return;
+        }
         this.isLoading = true;
         this.error = null;
         try {
