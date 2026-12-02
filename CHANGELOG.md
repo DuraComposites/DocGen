@@ -8,9 +8,20 @@ DocGen is Dura Composites' fork of Portwood, packaged as the managed package `Do
 
 Install in a sandbox: `https://test.salesforce.com/packaging/installPackage.apexp?p0=<Id>`. In production, replace `test` with `login`.
 
-### Unreleased
+### Unreleased: draft documents
+
+Not yet built or released.
 
 - **Draft documents ([#29](https://github.com/DuraComposites/DocGen/issues/29)).** When a template has **Offer Draft** ticked and makes a PDF, the runner asks **Draft (watermarked)** or **Final**, with no default. A draft prints the org's draft watermark (a Shared Asset chosen in **DocGen → Assets → Draft watermark**) on every page instead of the template's own, and is saved as `DRAFT - <title>`. Finals keep their normal name. **Generate Document** (Flow) has a new **Draft (watermarked)** input. Drafts never go into e-sign: the record-PDF picker hides them and the server refuses them. With no watermark set, a draft fails with a clear message rather than producing an unwatermarked PDF. PDF only; bulk, packets and very large background documents stay Final. Guide: [Generate a draft or a final PDF](UserGuide.md#draft-documents).
+
+### Unreleased: signature email tokens
+
+Not yet built or released.
+
+- **`{ExpirationDate}` and `{ExpirationDateTime}`** in the request and reminder emails: the day (and time) the signing link stops working, in the org's time zone. `{ExpirationHours}` still works.
+- **Conditional sections** in email templates: `{#if Flag}…{/if}` and `{#if !Flag}…{/if}` in the subject, HTML and plain text. Flags `RequiresVerification` and `HasMessage`. The editor lists them and previews each branch.
+- **Completion Confirmation replies go to the request creator,** like the request, reminder and revoked emails, instead of the org-wide address.
+- **`{RecordUrl}` and `{RequestUrl}`** in Signer Completed, All Signatures Complete and Signer Declined: links to the source record and the signature request.
 
 ### DocGen 1.3.0: Microsoft 365 sending, DocGen User can send
 

@@ -2754,15 +2754,19 @@ Because these emails now leave through the sender's own mailbox, a server-side s
 
 Don't exclude them by subject: subjects can be edited in DocGen's email templates, per brand and at send time, and an edit would quietly bring the signature back.
 
-**Exclaimer Cloud** sends mail to Exclaimer through an Exchange mail-flow rule it created, usually named _Identify messages to send to Exclaimer Cloud - Do not delete or rename_. Add an exception to that rule:
+**Exclaimer Cloud** sends mail to Exclaimer through an Exchange mail-flow rule it created, usually named _Identify messages to send to Exclaimer Cloud - Do not delete or rename_. Don't edit that rule. Its **Except if** list already uses both "message headers" exception types (an Exchange rule allows one of each), so you can't add DocGen's header there. One of its existing exceptions skips any message whose `X-ExclaimerHostedSignatures-MessageProcessed` header is `true`. So add a small rule of your own that sets that header on DocGen's emails, and run it first:
 
 1. Open the Exchange admin center at [admin.exchange.microsoft.com](https://admin.exchange.microsoft.com) and go to **Mail flow → Rules**.
-2. Open the Exclaimer rule and click **Edit rule conditions**. Don't rename it, change its other settings, or delete it.
-3. Under **Except if**, choose **The message headers… includes any of these words**. Header name: `X-DocGen-Signature`. Words: add all four values from the table (`Signature_Request`, `Signature_Reminder`, `Signature_Revoked`, `Test`).
-4. Save. Allow up to 30 minutes for the change to apply.
-5. Check it with **Send a test from my mailbox**: the test should arrive without your signature.
+2. Click **+ Add a rule → Create a new rule** and name it `DocGen - skip Exclaimer signature`.
+3. **Apply this rule if:** **The message headers… includes any of these words**. Header name: `X-DocGen-Signature`. Words: add all four values from the table (`Signature_Request`, `Signature_Reminder`, `Signature_Revoked`, `Test`).
+4. **Do the following:** **Modify the message properties → set a message header**. Header: `X-ExclaimerHostedSignatures-MessageProcessed`. Value: `true`.
+5. Leave **Except if** empty and leave **Stop processing more rules** off. Save the rule and turn it on.
+6. In the rules list, move the new rule **above** the Exclaimer rule, so it runs first.
+7. Allow up to 30 minutes, then check with **Send a test from my mailbox**: the test should arrive without your signature.
 
-The same exception works for any other tool that is fed by an Exchange mail-flow rule. Tools with their own rule editor (for example, CodeTwo) usually offer a "message header contains" exclusion: use the same header.
+First check the Exclaimer rule's **Except if** list for the `X-ExclaimerHostedSignatures-MessageProcessed` matches `true` exception; Exclaimer adds it by default. If it isn't there and the "message headers" exception types are free, add `X-DocGen-Signature` (includes any of the four words) as an exception to the Exclaimer rule instead.
+
+Other tools fed by an Exchange mail-flow rule take the same approach: an exception on their rule if one is free, otherwise a rule that runs first and sets the header the tool already skips. Tools with their own rule editor (for example, CodeTwo) usually offer a "message header contains" exclusion: use `X-DocGen-Signature`.
 
 #### Routine jobs
 
@@ -4875,18 +4879,47 @@ Signing-email tokens belong to the **Email Templates** editor. They are not the 
 
 Open **DocGen → Email Templates**, pick the **Brand**, then the email type. The editor offers these insertable tokens for each type:
 
-| Email                     | Editor tokens                                                                                                                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Signature Request         | `{SignerName}`, `{SenderName}`, `{CompanyName}`, `{DocumentTitle}`, `{RoleName}`, `{Message}`, `{ActionButton}`, `{DocumentInfo}`, `{SecurityNote}`, `{SignatureUrl}`, `{ExpirationHours}`, `{LogoUrl}` |
-| Signature Reminder        | `{SignerName}`, `{SenderName}`, `{CompanyName}`, `{DocumentTitle}`, `{RoleName}`, `{Message}`, `{ActionButton}`, `{DocumentInfo}`, `{SecurityNote}`, `{SignatureUrl}`, `{ExpirationHours}`, `{LogoUrl}` |
-| Email Verification Code   | `{VerificationCode}`, `{Pin}`, `{ExpirationMinutes}`, `{CompanyName}`, `{LogoUrl}`                                                                                                                      |
-| Signer Completed          | `{SignerName}`, `{RoleName}`, `{RequestId}`, `{CompanyName}`, `{LogoUrl}`                                                                                                                               |
-| All Signatures Complete   | `{RequestId}`, `{CompanyName}`, `{LogoUrl}`                                                                                                                                                             |
-| Signer Declined           | `{SignerName}`, `{RoleName}`, `{Message}`, `{RequestId}`, `{CompanyName}`, `{LogoUrl}`                                                                                                                  |
-| Signature Request Revoked | `{SignerName}`, `{SenderName}`, `{CompanyName}`, `{DocumentTitle}`, `{RoleName}`, `{Message}`, `{RequestId}`, `{LogoUrl}`                                                                               |
-| Completion Confirmation   | `{SignerName}`, `{DocumentTitle}`, `{CompanyName}`, `{LogoUrl}`                                                                                                                                         |
+| Email                     | Editor tokens                                                                                                                                                                                                                                       |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Signature Request         | `{SignerName}`, `{SenderName}`, `{CompanyName}`, `{DocumentTitle}`, `{RoleName}`, `{Message}`, `{ActionButton}`, `{DocumentInfo}`, `{SecurityNote}`, `{SignatureUrl}`, `{ExpirationHours}`, `{ExpirationDate}`, `{ExpirationDateTime}`, `{LogoUrl}` |
+| Signature Reminder        | `{SignerName}`, `{SenderName}`, `{CompanyName}`, `{DocumentTitle}`, `{RoleName}`, `{Message}`, `{ActionButton}`, `{DocumentInfo}`, `{SecurityNote}`, `{SignatureUrl}`, `{ExpirationHours}`, `{ExpirationDate}`, `{ExpirationDateTime}`, `{LogoUrl}` |
+| Email Verification Code   | `{VerificationCode}`, `{Pin}`, `{ExpirationMinutes}`, `{CompanyName}`, `{LogoUrl}`                                                                                                                                                                  |
+| Signer Completed          | `{SignerName}`, `{RoleName}`, `{RequestId}`, `{RecordUrl}`, `{RequestUrl}`, `{CompanyName}`, `{LogoUrl}`                                                                                                                                            |
+| All Signatures Complete   | `{Message}`, `{RequestId}`, `{RecordUrl}`, `{RequestUrl}`, `{CompanyName}`, `{LogoUrl}`                                                                                                                                                             |
+| Signer Declined           | `{SignerName}`, `{RoleName}`, `{Message}`, `{RequestId}`, `{RecordUrl}`, `{RequestUrl}`, `{CompanyName}`, `{LogoUrl}`                                                                                                                               |
+| Signature Request Revoked | `{SignerName}`, `{SenderName}`, `{CompanyName}`, `{DocumentTitle}`, `{RoleName}`, `{Message}`, `{RequestId}`, `{LogoUrl}`                                                                                                                           |
+| Completion Confirmation   | `{SignerName}`, `{DocumentTitle}`, `{CompanyName}`, `{LogoUrl}`                                                                                                                                                                                     |
 
 `{CompanyName}`, `{BrandColor}`, and `{LogoUrl}` are resolved through branding. `{Message}` is supplied by the send/template message when that email supports it. Missing or unknown ordinary tokens resolve to empty; a value visible in a generic sample preview is not proof that a production sender supplies it for every email type. In particular, do not assume `{DocumentTitle}` is supplied to every sender-notification type.
+
+#### Dates and links
+
+- `{ExpirationDate}` is the day the signing link stops working, for example "Friday 1 January 2027". `{ExpirationDateTime}` adds the time, for example "Friday 1 January 2027, 14:30". Both use the org's default time zone (Setup → Company Information), not the sender's or the signer's. They come from the request's expiry; a request sent before expiry dates existed expires 48 hours after it was created. `{ExpirationHours}` still works.
+- `{RecordUrl}` links to the record the document was generated from, and `{RequestUrl}` to the signature request. Both are Lightning links on your org's My Domain, so they open for people who log in to Salesforce. They are blank when the request has no source record. Use them in the three emails to the sender: Signer Completed, All Signatures Complete and Signer Declined.
+
+#### Show a section only when it applies
+
+One email can serve documents with different settings. Wrap text in `{#if Flag}` … `{/if}` to send it only when the flag is true, or `{#if !Flag}` … `{/if}` to send it only when it is false:
+
+```html
+<p>{#if RequiresVerification}You will be asked to confirm your email address with a one-time code.{/if}</p>
+{#if HasMessage}
+<blockquote>{Message}</blockquote>
+{/if}
+```
+
+| Flag                   | True when                                                                                                                                                                                                                            | Emails                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `RequiresVerification` | The request asks the signer for an email code (the request's resolved Require Email Verification; blank counts as on)                                                                                                                | Signature Request, Signature Reminder                                                                      |
+| `HasMessage`           | Request and reminder: the sender typed a message, or a default applies (the template's Default Email Message or the org's signature email message); DocGen's own generic line does not count. Other emails: `{Message}` is not blank | Signature Request, Signature Reminder, All Signatures Complete, Signer Declined, Signature Request Revoked |
+
+Rules:
+
+- Sections work in the subject, the HTML body and the plain-text body.
+- Flags only: no `and`, `or` or comparisons, just `!` for "not". Write two sections for either/or.
+- Sections cannot be nested. A section ends at the first `{/if}` after it.
+- A flag the email doesn't know counts as false, so `{#if !Flag}` text is sent.
+- In the editor, the **Conditional sections** chips list the flags for the email type, and the switches above **Live Preview** show each branch. **Send Test** uses the switch settings too.
 
 Values in HTML bodies are HTML-escaped. Shared assets use the separate `{%asset:asset-key}` syntax to resolve to a public image URL. In an email, write the `<img>` yourself; document asset tags use a different image-embedding path.
 
@@ -4927,7 +4960,7 @@ Use **Full custom HTML** when you want the entire email layout under your contro
         </td>
     </tr>
 </table>
-<p>This link expires in {ExpirationHours} hours.</p>
+<p>This link works until {ExpirationDate}.</p>
 <p>If the button does not work, open <a href="{SignatureUrl}">{SignatureUrl}</a>.</p>
 ```
 
@@ -4936,6 +4969,8 @@ Use this on a request/reminder email that carries a signing URL. A custom verifi
 #### Message and subject precedence
 
 For supported single-template sends, the send-time custom message wins, then the template's **Default Email Message**, then the generic email wording. A send-time custom subject can also override that send's saved subject. Check packet/bulk sends separately; they use their saved email configuration.
+
+Replies to the emails signers receive (request, reminder, revoked and completion confirmation) go to the person who created the request, not the org-wide address, so "reply to this email" in your wording reaches someone.
 
 Choose the email type and brand, inspect the live preview, then use **Send Test** to an inbox you control before customer delivery. Public image access and a verified eligible sender remain necessary. The global `DocGenEmailTemplateService.render()` helper renders content; it does not send or invent request-specific tokens.
 

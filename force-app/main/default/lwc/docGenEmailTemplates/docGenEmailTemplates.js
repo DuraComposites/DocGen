@@ -30,6 +30,9 @@ export default class DocGenEmailTemplates extends LightningElement {
     @track layoutMode = 'Managed';
     @track isActive = true;
     @track tokens = [];
+    // Dura #24 — {#if Flag} flags for this type, each with a preview switch.
+    @track flags = [];
+    @track previewSubject = '';
 
     @track testEmail = '';
     @track previewHtml = '';
@@ -172,6 +175,12 @@ export default class DocGenEmailTemplates extends LightningElement {
         this.layoutMode = row.layoutMode || 'Managed';
         this.isActive = row.isActive !== false;
         this.tokens = (row.tokens || []).map((t) => '{' + t + '}');
+        this.flags = (row.flags || []).map((f) => ({
+            name: f,
+            chip: '{#if ' + f + '}…{/if}',
+            notChip: '{#if !' + f + '}…{/if}',
+            checked: true
+        }));
         this.logoAssetKey = row.logoAssetKey || '';
         this.logoHeight = row.logoHeight || null;
         this.isBrandSpecific = row.isBrandSpecific === true;
@@ -197,8 +206,36 @@ export default class DocGenEmailTemplates extends LightningElement {
             footerText: this.footerText,
             layoutMode: this.layoutMode,
             isActive: this.isActive,
-            brandId: this.selectedBrandId
+            brandId: this.selectedBrandId,
+            previewFlags: this.previewFlags
         };
+    }
+
+    // Dura #24 — {flagName: true|false} from the preview switches.
+    get previewFlags() {
+        const out = {};
+        this.flags.forEach((f) => {
+            out[f.name] = f.checked;
+        });
+        return out;
+    }
+
+    get flagHelp() {
+        return (
+            'Text between {#if Flag} and {/if} is sent only when the flag is true; {#if !Flag} sends it only when ' +
+            'false. Works in the subject, the body and the plain text. Blocks cannot be nested. Use the switches ' +
+            'above the preview to see each branch.'
+        );
+    }
+
+    get hasFlags() {
+        return this.flags.length > 0;
+    }
+
+    handleFlagToggle(event) {
+        const name = event.target.dataset.flag;
+        this.flags = this.flags.map((f) => (f.name === name ? { ...f, checked: event.target.checked } : f));
+        this.refreshPreview();
     }
 
     get statusLabel() {
@@ -404,6 +441,7 @@ export default class DocGenEmailTemplates extends LightningElement {
         try {
             const r = await renderPreview({ data: this.currentData });
             this.previewHtml = r.htmlBody;
+            this.previewSubject = r.subject || '';
         } catch (error) {
             this.previewHtml =
                 '<p style="color:#c23934;padding:16px;font-family:sans-serif;">Preview error: ' +
