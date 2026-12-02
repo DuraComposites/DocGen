@@ -137,7 +137,7 @@ This also gives a route to making e-sign the default later: when an org is ready
 3. E-sign guard in the attachment picker and server.
 4. Guide article and the fork README.
 
-### Open questions
+### Settled after review
 
-1. Final file names: no change, or `FINAL - ` to match?
-2. Should a draft generation also be recorded somewhere visible on the record (for example "last draft generated on" for the launcher to show), or are the saved files enough?
+- Final files keep their normal name: no `FINAL - ` prefix.
+- Nothing extra is recorded on the record for a draft: the saved `DRAFT - ` files are the history.
