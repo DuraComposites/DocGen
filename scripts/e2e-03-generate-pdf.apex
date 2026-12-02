@@ -1,3 +1,4 @@
+// Modified by Dura Composites Ltd.
 // DocGen E2E Test 03 — PDF Generation + Output Verification
 // Run: sf apex run --target-org <org> -f scripts/e2e-03-generate-pdf.apex
 // Depends on: e2e-02 (Account 'E2E Test Corp', Template 'E2E Test Template')
@@ -129,7 +130,7 @@ try {
 
 // ===== Test generatePdf endpoint =====
 try {
-    Map<String, Object> pdfResult = DocGenController.generatePdf(tmplId, acctId, false, null, null);
+    Map<String, Object> pdfResult = DocGenController.generatePdf(tmplId, acctId, false, null, null, null);
     if (pdfResult != null) {
         String gpBase64 = (String) pdfResult.get('base64');
         if (String.isNotBlank(gpBase64)) {
@@ -150,7 +151,7 @@ try {
 
 // ===== Test generatePdf with saveToRecord=true =====
 try {
-    Map<String, Object> saveResult = DocGenController.generatePdf(tmplId, acctId, true, null, null);
+    Map<String, Object> saveResult = DocGenController.generatePdf(tmplId, acctId, true, null, null, null);
     if (saveResult != null) {
         // Check that a ContentDocumentId was returned
         Object cdId = saveResult.get('contentDocumentId');
