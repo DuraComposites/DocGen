@@ -35,6 +35,9 @@
                                 <span class={r.pillClass}>{r.statusLabel}</span>
                             </div>
                             <p class="muted small">{r.signerNames} · {r.summary}</p>
+                            <template lwc:if={r.hasCopies}>
+                                <p class="muted small copies">Copies: {r.copyNames}</p>
+                            </template>
                             <template lwc:if={r.hasPlan}>
                                 <p class="muted small plan">
                                     <span>{r.plan}</span>

@@ -55,7 +55,16 @@ global with sharing class DocGenEmailTemplateService {
     public static final String FLAG_PREFIX = 'if:';
     public static final String FLAG_REQUIRES_VERIFICATION = 'RequiresVerification';
     public static final String FLAG_HAS_MESSAGE = 'HasMessage';
-    // Reserved for recipient types (#25): IsSigner, IsCopy, IsDraft.
+    // Dura #25 — recipient types: true when this recipient signs, or is a copy
+    // (for information only, never signs). Exactly one is true on each email.
+    public static final String FLAG_IS_SIGNER = 'IsSigner';
+    public static final String FLAG_IS_COPY = 'IsCopy';
+
+    /** Dura #25 — puts IsSigner and IsCopy for one recipient. */
+    public static void putRecipientFlags(Map<String, String> tokens, Boolean isCopy) {
+        putFlag(tokens, FLAG_IS_SIGNER, isCopy != true);
+        putFlag(tokens, FLAG_IS_COPY, isCopy == true);
+    }
 
     /** Puts a flag into a token map in the form the renderer reads. */
     public static void putFlag(Map<String, String> tokens, String flag, Boolean value) {

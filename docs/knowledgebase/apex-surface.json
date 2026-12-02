@@ -361,7 +361,9 @@
             "global String email",
             "global String role",
             "global Id contactId",
-            "global String formFieldKeys"
+            "global String formFieldKeys",
+            "global String recipientType",
+            "global String copyWhen"
         ]
     },
     {

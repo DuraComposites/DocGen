@@ -103,7 +103,7 @@ global with sharing class DocGenSignatureFlowAction { // NOPMD AvoidGlobalModifi
 
         @InvocableVariable(
             label='Signers'
-            description='A collection of DocGen Signers. Create an Apex-Defined variable of type DocGenSigner (Name + Email required; Role and Contact Id optional), add each to a collection with an Assignment element, and pass it here. Recommended input.'
+            description='A collection of DocGen Signers. Create an Apex-Defined variable of type DocGenSigner (Name + Email required; Role and Contact Id optional), add each to a collection with an Assignment element, and pass it here. Recommended input. To copy someone in for information only, set their Recipient Type to Copy, and Copy When to On_Completion if they should only get the signed PDF.'
         )
         global List<DocGenSigner> signerRecords;
 
@@ -474,8 +474,14 @@ global with sharing class DocGenSignatureFlowAction { // NOPMD AvoidGlobalModifi
                     'roleName' => String.isNotBlank(s.role) ? s.role : 'Signer',
                     'contactId' => s.contactId
                 };
-                // Dura: per-signer inputs, only when the request asks for it.
-                if (req.assignFieldsPerSigner == true) {
+                // Dura #25: recipient type and, for a copy, when they hear about it.
+                String recipientType = DocGenRecipientTypes.normaliseType(s.recipientType);
+                input.put('recipientType', recipientType);
+                if (recipientType == DocGenRecipientTypes.TYPE_COPY) {
+                    input.put('copyWhen', DocGenRecipientTypes.normaliseWhen(s.copyWhen));
+                }
+                // Dura: per-signer inputs, only when the request asks for it. A copy fills none.
+                if (req.assignFieldsPerSigner == true && recipientType != DocGenRecipientTypes.TYPE_COPY) {
                     input.put('formFieldKeys', DocGenFieldWritebackService.normaliseAssignedKeys(s.formFieldKeys));
                 }
                 inputs.add(input);

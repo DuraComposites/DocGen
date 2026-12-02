@@ -36,7 +36,8 @@ trigger DocGenSignaturePdfTrigger on DocGen_Signature_PDF__e(after insert) {
                         Contact__c,
                         Signature_Data__c,
                         Decline_Reason__c,
-                        Sort_Order__c
+                        Sort_Order__c,
+                        Recipient_Type__c
                     FROM Signers__r
                     ORDER BY Sort_Order__c ASC
                 )
@@ -85,6 +86,10 @@ trigger DocGenSignaturePdfTrigger on DocGen_Signature_PDF__e(after insert) {
             DocGen_Signer__c nextPendingSigner = null;
             DocGen_Signer__c declinedSigner = null;
             for (DocGen_Signer__c s : req.Signers__r) {
+                // Dura #25 — copies never sign, never hold up completion and take no turn.
+                if (DocGenRecipientTypes.isCopy(s)) {
+                    continue;
+                }
                 if (s.Status__c == 'Signed') {
                     lastSignedSigner = s;
                     if (String.valueOf(s.Id) == evt.Signer_Id__c) {

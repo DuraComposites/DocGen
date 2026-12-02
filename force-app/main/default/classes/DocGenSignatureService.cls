@@ -988,10 +988,11 @@ public without sharing class DocGenSignatureService {
                 Sort_Order__c,
                 Signature_Image_CV_Id__c
             FROM DocGen_Signer__c
-            WHERE Signature_Request__c = :requestId
+            WHERE Signature_Request__c = :requestId AND Recipient_Type__c != 'Copy'
             WITH SYSTEM_MODE
             ORDER BY Sort_Order__c ASC
         ];
+        // Dura #25: copies never sign, so they have no row (the query leaves them out).
         if (signers.isEmpty()) {
             return rows;
         }
@@ -1065,6 +1066,14 @@ public without sharing class DocGenSignatureService {
         }
         for (Integer idx = 0; idx < signerInputs.size(); idx++) {
             Map<String, Object> input = signerInputs[idx];
+            // Dura #25: copies never sign, so they have no row. idx still matches Sort_Order__c,
+            // so the {SignHere} anchors line up with each signer's place.
+            if (
+                DocGenRecipientTypes.normaliseType((String) input.get('recipientType')) ==
+                DocGenRecipientTypes.TYPE_COPY
+            ) {
+                continue;
+            }
             String name = (String) input.get('signerName');
             Map<String, Object> pendingRow = buildSignerLoopRow(
                 '', // pending: signature line stays BLANK until the signer actually signs

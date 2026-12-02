@@ -1733,6 +1733,8 @@ Date signed
 
 The role **Customer** must match the signer's role in the request. Keep each signature on its own line or in its own table cell with room around it.
 
+The role decides where each person signs. When the template has role tags, the send screen offers those roles in a **Role** list, each role to one signer, and **Generate** waits until every role has a signer. Once every role is taken, an extra recipient starts as a copy, since they would have nowhere to sign. A template without role tags gets a Signatures block at the end; there the role is only the label on each person's line, typed freely (blank means Signer).
+
 Use `Initials` for initials and `DatePick` for a date the signer chooses. Use `:inline` as a final suffix when you intentionally want a compact mark instead of the default signature card.
 
 #### Send a request
@@ -1740,8 +1742,8 @@ Use `Initials` for initials and `DatePick` for a date the signer chooses. Use `:
 1. Open the Salesforce record and find **DocGen Signature Sender**.
 2. Click **New signature request → DocGen template**.
 3. Choose the template, or several compatible templates for a packet.
-4. Add each signer from Contacts or enter their name and email.
-5. Match each person's **Role** to the template's signature role.
+4. Add each recipient from Contacts or enter their name and email.
+5. For each recipient, choose **Signs** or **Copy (no signature)**, and pick each signer's **Role**. A copy has no role.
 6. Choose the signing order.
 7. Check expiration, verification, optional message, and other send settings.
 8. Review and send.
@@ -1753,6 +1755,17 @@ Use `Initials` for initials and `DatePick` for a date the signer chooses. Use `:
 | **Sequential** | One person must finish before the next is invited |
 
 These choices apply to template requests. The uploaded-PDF preparation path uses sequential signing.
+
+#### Copy people in
+
+A copy recipient receives the document for information only. They never sign, decline or fill anything in, they get no reminders, and they never hold up completion. In sequential signing they don't take a turn. For each copy, choose when they hear about it:
+
+| Send the copy          | What the copy gets                                                                                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Send now**           | The request email straight away, with a view-only link. The document opens read-only with "You have been sent a copy for your information. No signature is needed." If the request is revoked, they are told |
+| **Send when complete** | Nothing until everyone has signed: no email and no link                                                                                                                                                      |
+
+Every copy gets the Completion Confirmation with the signed PDF. A copy sent now needs the email code only when the request asks for it. Copies get the same emails as signers, so use the `IsSigner` and `IsCopy` sections in [Email tokens](#email-tokens) to change the wording for them.
 
 #### Send several documents together
 
@@ -1893,6 +1906,8 @@ The invitation identifies the document. Open your own link; each person has a li
 
 If email verification is required, request the code, check the intended inbox, and enter the code. Some requests pre-fill the email address. If verification is off, the link opens the signing document directly.
 
+If you were sent a copy, the page says "You have been sent a copy for your information. No signature is needed." You can read the document; there is nothing to sign. You get the signed PDF by email once everyone has signed.
+
 #### Review and complete the fields
 
 1. Read the document.
@@ -2016,11 +2031,12 @@ Separate several with commas. The card then groups requests under each related r
 
 #### What the card shows
 
-Each request has a status, the people it went to and a one-line summary, such as **Last opened 9 Nov, 16:40**. The newest request on a record opens its timeline straight away; open older ones with **Show timeline**.
+Each request has a status, the people it went to and a one-line summary, such as **Last opened 9 Nov, 16:40**. Copy recipients are listed on their own line, marked **on send** or **when complete**; they are not counted in **1 of 2 signed** and nobody waits on them. The newest request on a record opens its timeline straight away; open older ones with **Show timeline**.
 
 | Timeline entry                           | Where it comes from                                      |
 | ---------------------------------------- | -------------------------------------------------------- |
 | **Sent to ...**                          | When the request was created                             |
+| **Copy sent to ...**                     | Copies sent a view link when the request was created     |
 | **... opened · phone / desktop**         | A visit to the signing link (see below)                  |
 | **Reminder sent to ...**                 | Each automatic reminder                                  |
 | **Link resent to ... by ...**            | **Resend** in the Signature Sender, and who used it      |
@@ -2990,15 +3006,19 @@ Create a single **Apex-Defined** variable using the packaged **DocGenSigner** cl
 
 Assign the single signer's fields:
 
-| Field             | Example                                                                                |
-| ----------------- | -------------------------------------------------------------------------------------- |
-| **name**          | Your Contact's full name                                                               |
-| **email**         | Your Contact's email                                                                   |
-| **role**          | `Customer`, matching `{@Signature_Customer:1:Full}`                                    |
-| **contactId**     | The Contact ID, when available                                                         |
-| **formFieldKeys** | The input keys this person fills, comma-separated (used with Assign Inputs Per Signer) |
+| Field             | Example                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **name**          | Your Contact's full name                                                                                                       |
+| **email**         | Your Contact's email                                                                                                           |
+| **role**          | `Customer`, matching `{@Signature_Customer:1:Full}`                                                                            |
+| **contactId**     | The Contact ID, when available                                                                                                 |
+| **formFieldKeys** | The input keys this person fills, comma-separated (used with Assign Inputs Per Signer)                                         |
+| **recipientType** | `Signer` (blank, the default) or `Copy` for someone who only receives the document                                             |
+| **copyWhen**      | For a copy: `On_Send` (blank, the default) sends a view-only link now; `On_Completion` sends nothing until everyone has signed |
 
 Add the populated signer to the collection. Repeat for additional people.
+
+A copy recipient never signs, so it needs no role and no inputs, and it never holds up completion. At least one person must sign: a request where everyone is a copy is refused. An unknown **recipientType** or **copyWhen** stops the Flow with an error rather than guessing.
 
 #### 2. Create the request
 
@@ -4839,6 +4859,8 @@ One email can serve documents with different settings. Wrap text in `{#if Flag}`
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | `RequiresVerification` | The request asks the signer for an email code (the request's resolved Require Email Verification; blank counts as on)                                                                                                                | Signature Request, Signature Reminder                                                                      |
 | `HasMessage`           | Request and reminder: the sender typed a message, or a default applies (the template's Default Email Message or the org's signature email message); DocGen's own generic line does not count. Other emails: `{Message}` is not blank | Signature Request, Signature Reminder, All Signatures Complete, Signer Declined, Signature Request Revoked |
+| `IsSigner`             | The recipient signs                                                                                                                                                                                                                  | Signature Request, Signature Reminder, Signature Request Revoked, Completion Confirmation                  |
+| `IsCopy`               | The recipient is a copy, sent the document for information only (see [Copy people in](#sign-template))                                                                                                                               | Signature Request, Signature Request Revoked, Completion Confirmation                                      |
 
 Rules:
 
@@ -4846,6 +4868,7 @@ Rules:
 - Flags only: no `and`, `or` or comparisons, just `!` for "not". Write two sections for either/or.
 - Sections cannot be nested. A section ends at the first `{/if}` after it.
 - A flag the email doesn't know counts as false, so `{#if !Flag}` text is sent.
+- Exactly one of `IsSigner` and `IsCopy` is true on each email. For example, in the request email: `{#if IsCopy}<p>You have been sent a copy for your information. No signature is needed.</p>{/if}{#if IsSigner}<p>Please review and sign by {ExpirationDate}.</p>{/if}`. The editor preview starts with `IsSigner` on and `IsCopy` off.
 - In the editor, the **Conditional sections** chips list the flags for the email type, and the switches above **Live Preview** show each branch. **Send Test** uses the switch settings too.
 
 Values in HTML bodies are HTML-escaped. Shared assets use the separate `{%asset:asset-key}` syntax to resolve to a public image URL. In an email, write the `<img>` yourself; document asset tags use a different image-embedding path.
@@ -5828,6 +5851,8 @@ global String email
 global String role
 global Id contactId
 global String formFieldKeys
+global String recipientType
+global String copyWhen
 ```
 
 #### DocGenTemplateField
