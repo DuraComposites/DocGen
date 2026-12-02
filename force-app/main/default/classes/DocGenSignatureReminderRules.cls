@@ -180,6 +180,7 @@ public with sharing class DocGenSignatureReminderRules {
             FROM DocGen_Signer__c
             WHERE
                 Status__c IN ('Pending', 'Viewed')
+                AND Recipient_Type__c != 'Copy'
                 AND Signature_Request__r.Status__c NOT IN ('Signed', 'Cancelled', 'Declined', 'Draft')
                 AND Signature_Request__r.Reminder_Every_Days__c > 0
                 AND Signature_Request__r.PDF_Internal_Preview__c = FALSE

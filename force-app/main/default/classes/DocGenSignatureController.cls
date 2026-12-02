@@ -176,6 +176,12 @@ public without sharing class DocGenSignatureController {
         // read-only until then; the server refuses any signature (assertSignerTurn).
         @AuraEnabled
         public String waitingFor;
+        // Dura #25 — this recipient is a copy, for information only: the page shows the document
+        // read-only with copyNotice and no sign, decline, consent or inputs.
+        @AuraEnabled
+        public Boolean isCopy;
+        @AuraEnabled
+        public String copyNotice;
         @AuraEnabled
         public String brandColor;
         @AuraEnabled
@@ -414,7 +420,8 @@ public without sharing class DocGenSignatureController {
                 'PIN_Verified_At__c',
                 'Signature_Request__c',
                 'Secure_Token__c',
-                'Form_Field_Keys__c'
+                'Form_Field_Keys__c',
+                'Recipient_Type__c'
             }
         );
         // Form_Fields_Config__c carries the signer form-field config rendered on the page.
@@ -435,6 +442,7 @@ public without sharing class DocGenSignatureController {
                 CreatedDate,
                 PIN_Verified_At__c,
                 Form_Field_Keys__c,
+                Recipient_Type__c,
                 Signature_Request__r.Id,
                 Signature_Request__r.Status__c,
                 Signature_Request__r.Require_Email_Verification__c,
@@ -876,10 +884,11 @@ public without sharing class DocGenSignatureController {
             new Set<String>{ 'Status__c', 'Signature_Request__c' }
         );
         /* code-analyzer-suppress ApexFlsViolation, DatabaseOperationsMustUseWithSharing */
+        // Dura #25 — "Signer N of M" and the signed count leave copies out.
         List<DocGen_Signer__c> allSigners = [
             SELECT Status__c
             FROM DocGen_Signer__c
-            WHERE Signature_Request__c = :parentReq.Id
+            WHERE Signature_Request__c = :parentReq.Id AND Recipient_Type__c != 'Copy'
             WITH SYSTEM_MODE
         ];
         res.totalSigners = allSigners.size();
@@ -945,6 +954,19 @@ public without sharing class DocGenSignatureController {
             res.showDecline = true;
         }
 
+        // Dura #25 — a copy reads the document and nothing else: no sign, decline, consent,
+        // inputs or attached-document review (it has no review rows), and no place in the
+        // signing order. The server refuses all of those too (assertNotCopy).
+        res.isCopy = DocGenRecipientTypes.isCopy(signer);
+        if (res.isCopy) {
+            res.copyNotice = DocGenRecipientTypes.COPY_NOTICE;
+            res.showDecline = false;
+            res.formFields = new List<Object>();
+            res.attachmentCount = 0;
+            res.waitingFor = null;
+            res.signerNumber = null;
+        }
+
         return res;
     }
 
@@ -1002,6 +1024,10 @@ public without sharing class DocGenSignatureController {
         if (gate.status != 200) {
             return new Map<String, Object>{ 'success' => false, 'message' => gate.error };
         }
+        // Dura #25 — a copy fills no inputs.
+        if (isCopyRecipient(gate.signer.Id, null)) {
+            return new Map<String, Object>{ 'success' => false, 'message' => DocGenRecipientTypes.COPY_NOTICE };
+        }
         List<String> ahead = signersAhead(gate.signer.Id);
         if (!ahead.isEmpty()) {
             return new Map<String, Object>{ 'success' => false, 'message' => notYourTurnMessage(ahead) };
@@ -1028,6 +1054,10 @@ public without sharing class DocGenSignatureController {
     @AuraEnabled
     @RemoteAction
     public static Map<String, Object> confirmAttachmentsReviewed(String token) {
+        // Dura #25 — a copy has nothing to confirm.
+        if (isCopyRecipient(null, token)) {
+            return new Map<String, Object>{ 'success' => false, 'message' => DocGenRecipientTypes.COPY_NOTICE };
+        }
         return DocGenSignatureAttachments.confirmReviewed(token);
     }
 
@@ -1102,6 +1132,9 @@ public without sharing class DocGenSignatureController {
      * request is Parallel or Single. Sequential otherwise only times the emails, so a signer
      * holding their link early (copied, forwarded, resent) could sign out of order.
      */
+    // Dura #25 — whether each signer read by signersAhead in this transaction is a copy.
+    private static Map<Id, Boolean> copyBySignerId = new Map<Id, Boolean>();
+
     @TestVisible
     private static List<String> signersAhead(Id signerId) {
         List<String> names = new List<String>();
@@ -1118,14 +1151,20 @@ public without sharing class DocGenSignatureController {
         );
         /* code-analyzer-suppress ApexFlsViolation, DatabaseOperationsMustUseWithSharing */
         List<DocGen_Signer__c> me = [
-            SELECT Signature_Request__c, Sort_Order__c, Signature_Request__r.Signing_Order__c
+            SELECT Signature_Request__c, Sort_Order__c, Recipient_Type__c, Signature_Request__r.Signing_Order__c
             FROM DocGen_Signer__c
             WHERE Id = :signerId
             WITH SYSTEM_MODE
             LIMIT 1
         ];
+        // Dura #25 — a copy takes no turn and never waits, and copies are never "ahead".
+        // Remembered so assertSignerTurn needs no second query to refuse a copy.
+        if (!me.isEmpty()) {
+            copyBySignerId.put(signerId, DocGenRecipientTypes.isCopy(me[0]));
+        }
         if (
             me.isEmpty() ||
+            DocGenRecipientTypes.isCopy(me[0]) ||
             me[0].Sort_Order__c == null ||
             me[0].Signature_Request__r == null ||
             me[0].Signature_Request__r.Signing_Order__c != 'Sequential'
@@ -1140,6 +1179,7 @@ public without sharing class DocGenSignatureController {
                 Signature_Request__c = :me[0].Signature_Request__c
                 AND Sort_Order__c < :me[0].Sort_Order__c
                 AND Status__c != 'Signed'
+                AND Recipient_Type__c != 'Copy'
             WITH SYSTEM_MODE
             ORDER BY Sort_Order__c ASC
         ]) {
@@ -1156,9 +1196,41 @@ public without sharing class DocGenSignatureController {
     @TestVisible
     private static void assertSignerTurn(Id signerId) {
         List<String> ahead = signersAhead(signerId);
+        // Dura #25 — a copy never signs, so it never has a turn (signersAhead read the row).
+        if (copyBySignerId.get(signerId) == true) {
+            throw DocGenService.ahe(DocGenRecipientTypes.COPY_NOTICE);
+        }
         if (!ahead.isEmpty()) {
             throw DocGenService.ahe(notYourTurnMessage(ahead));
         }
+    }
+
+    /**
+     * Dura #25 — throws (readable message) when the recipient is a copy. Copies only view: every
+     * endpoint that signs, declines, consents, fills an input or confirms a review calls this, by
+     * signer Id or by token, so a copy's link can never be used to act on the document.
+     */
+    @TestVisible
+    private static void assertNotCopy(Id signerId, String token) {
+        if (isCopyRecipient(signerId, token)) {
+            throw DocGenService.ahe(DocGenRecipientTypes.COPY_NOTICE);
+        }
+    }
+
+    @TestVisible
+    private static Boolean isCopyRecipient(Id signerId, String token) {
+        if (signerId == null && String.isBlank(token)) {
+            return false;
+        }
+        DocGenFlsGuard.guestAssertAccessible(
+            DocGen_Signer__c.sObjectType,
+            new Set<String>{ 'Recipient_Type__c', 'Secure_Token__c' }
+        );
+        /* code-analyzer-suppress ApexFlsViolation, DatabaseOperationsMustUseWithSharing */
+        List<DocGen_Signer__c> rows = signerId != null
+            ? [SELECT Recipient_Type__c FROM DocGen_Signer__c WHERE Id = :signerId WITH SYSTEM_MODE LIMIT 1]
+            : [SELECT Recipient_Type__c FROM DocGen_Signer__c WHERE Secure_Token__c = :token WITH SYSTEM_MODE LIMIT 1];
+        return !rows.isEmpty() && DocGenRecipientTypes.isCopy(rows[0]);
     }
 
     /** Dura: the standard consent wording, used when a template sets none. No dashes. */
@@ -1716,7 +1788,7 @@ public without sharing class DocGenSignatureController {
         List<DocGen_Signer__c> allSigners = [
             SELECT Status__c
             FROM DocGen_Signer__c
-            WHERE Signature_Request__c = :signer.Signature_Request__c
+            WHERE Signature_Request__c = :signer.Signature_Request__c AND Recipient_Type__c != 'Copy'
             WITH SYSTEM_MODE
         ];
 
@@ -1778,6 +1850,8 @@ public without sharing class DocGenSignatureController {
         DocGenSignatureGuestSecurity.assertSignerReadable(token);
         DocGenSignatureGuestSecurity.assertRequestWritableFields(token);
         DocGenSignatureGuestSecurity.assertAuditCreateable(token);
+        // Dura #25 — a copy never signs.
+        assertNotCopy(null, token);
 
         DocGenFlsGuard.guestAssertAccessible(
             DocGen_Signer__c.sObjectType,
@@ -2273,6 +2347,8 @@ public without sharing class DocGenSignatureController {
         DocGenSignatureGuestSecurity.assertSignerWritableFields(token);
         DocGenSignatureGuestSecurity.assertRequestWritableFields(token);
         DocGenSignatureGuestSecurity.assertAuditCreateable(token);
+        // Dura #25 — a copy cannot decline: it was never asked to sign.
+        assertNotCopy(null, token);
 
         DocGenFlsGuard.guestAssertAccessible(
             DocGen_Signer__c.sObjectType,
@@ -3252,7 +3328,7 @@ public without sharing class DocGenSignatureController {
         List<DocGen_Signer__c> allSigners = [
             SELECT Status__c
             FROM DocGen_Signer__c
-            WHERE Signature_Request__c = :signer.Signature_Request__c
+            WHERE Signature_Request__c = :signer.Signature_Request__c AND Recipient_Type__c != 'Copy'
             WITH SYSTEM_MODE
         ];
 
@@ -3507,7 +3583,7 @@ public without sharing class DocGenSignatureController {
         List<DocGen_Signer__c> allSigners = [
             SELECT Status__c
             FROM DocGen_Signer__c
-            WHERE Signature_Request__c = :signer.Signature_Request__c
+            WHERE Signature_Request__c = :signer.Signature_Request__c AND Recipient_Type__c != 'Copy'
             WITH SYSTEM_MODE
         ];
         Integer remaining = 0;
@@ -3785,6 +3861,7 @@ public without sharing class DocGenSignatureController {
                 Status__c,
                 Sort_Order__c,
                 CreatedDate,
+                Recipient_Type__c,
                 Signature_Request__r.Original_Document_CV_Id__c,
                 Signature_Request__r.Status__c,
                 Signature_Request__r.Expires_At__c
@@ -3796,6 +3873,9 @@ public without sharing class DocGenSignatureController {
         if (people.isEmpty())
             throw new AuraHandledException('Signer not found.');
         DocGen_Signer__c signer = people[0];
+        // Dura #25 — a copy never signs.
+        if (writing && DocGenRecipientTypes.isCopy(signer))
+            throw DocGenService.ahe(DocGenRecipientTypes.COPY_NOTICE);
         if (String.isBlank(signer.Signature_Request__r.Original_Document_CV_Id__c))
             return null;
         String status = signer.Signature_Request__r.Status__c;
@@ -3816,6 +3896,7 @@ public without sharing class DocGenSignatureController {
                     Signature_Request__c = :signer.Signature_Request__c
                     AND Sort_Order__c < :signer.Sort_Order__c
                     AND Status__c != 'Signed'
+                    AND Recipient_Type__c != 'Copy'
                 WITH SYSTEM_MODE
             ] > 0
         )
@@ -3884,7 +3965,7 @@ public without sharing class DocGenSignatureController {
         List<DocGen_Signer__c> allSigners = [
             SELECT Id, Signer_Name__c, Role_Name__c, Signer_Email__c, Status__c, PIN_Verified_At__c
             FROM DocGen_Signer__c
-            WHERE Signature_Request__c = :reqId
+            WHERE Signature_Request__c = :reqId AND Recipient_Type__c != 'Copy'
             WITH SYSTEM_MODE
             ORDER BY Sort_Order__c ASC
         ];

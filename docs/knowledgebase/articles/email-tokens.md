@@ -39,6 +39,8 @@ One email can serve documents with different settings. Wrap text in `{#if Flag}`
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | `RequiresVerification` | The request asks the signer for an email code (the request's resolved Require Email Verification; blank counts as on)                                                                                                                | Signature Request, Signature Reminder                                                                      |
 | `HasMessage`           | Request and reminder: the sender typed a message, or a default applies (the template's Default Email Message or the org's signature email message); DocGen's own generic line does not count. Other emails: `{Message}` is not blank | Signature Request, Signature Reminder, All Signatures Complete, Signer Declined, Signature Request Revoked |
+| `IsSigner`             | The recipient signs                                                                                                                                                                                                                  | Signature Request, Signature Reminder, Signature Request Revoked, Completion Confirmation                  |
+| `IsCopy`               | The recipient is a copy, sent the document for information only (see [Copy people in](#sign-template))                                                                                                                               | Signature Request, Signature Request Revoked, Completion Confirmation                                      |
 
 Rules:
 
@@ -46,6 +48,7 @@ Rules:
 - Flags only: no `and`, `or` or comparisons, just `!` for "not". Write two sections for either/or.
 - Sections cannot be nested. A section ends at the first `{/if}` after it.
 - A flag the email doesn't know counts as false, so `{#if !Flag}` text is sent.
+- Exactly one of `IsSigner` and `IsCopy` is true on each email. For example, in the request email: `{#if IsCopy}<p>You have been sent a copy for your information. No signature is needed.</p>{/if}{#if IsSigner}<p>Please review and sign by {ExpirationDate}.</p>{/if}`. The editor preview starts with `IsSigner` on and `IsCopy` off.
 - In the editor, the **Conditional sections** chips list the flags for the email type, and the switches above **Live Preview** show each branch. **Send Test** uses the switch settings too.
 
 Values in HTML bodies are HTML-escaped. Shared assets use the separate `{%asset:asset-key}` syntax to resolve to a public image URL. In an email, write the `<img>` yourself; document asset tags use a different image-embedding path.

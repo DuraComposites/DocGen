@@ -26,11 +26,12 @@ Separate several with commas. The card then groups requests under each related r
 
 #### What the card shows
 
-Each request has a status, the people it went to and a one-line summary, such as **Last opened 9 Nov, 16:40**. The newest request on a record opens its timeline straight away; open older ones with **Show timeline**.
+Each request has a status, the people it went to and a one-line summary, such as **Last opened 9 Nov, 16:40**. Copy recipients are listed on their own line, marked **on send** or **when complete**; they are not counted in **1 of 2 signed** and nobody waits on them. The newest request on a record opens its timeline straight away; open older ones with **Show timeline**.
 
 | Timeline entry                           | Where it comes from                                      |
 | ---------------------------------------- | -------------------------------------------------------- |
 | **Sent to ...**                          | When the request was created                             |
+| **Copy sent to ...**                     | Copies sent a view link when the request was created     |
 | **... opened · phone / desktop**         | A visit to the signing link (see below)                  |
 | **Reminder sent to ...**                 | Each automatic reminder                                  |
 | **Link resent to ... by ...**            | **Resend** in the Signature Sender, and who used it      |

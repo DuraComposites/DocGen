@@ -415,9 +415,10 @@ public inherited sharing class DocGenSignatureAttachments {
         List<DocGen_Signer__c> signers = [
             SELECT Id
             FROM DocGen_Signer__c
-            WHERE Signature_Request__c = :requestId
+            WHERE Signature_Request__c = :requestId AND Recipient_Type__c != 'Copy'
             WITH SYSTEM_MODE
         ];
+        // Dura #25: copies review nothing, so they get no review rows.
         List<DocGen_Signer_Attachment__c> reviews = new List<DocGen_Signer_Attachment__c>();
         for (DocGen_Signer__c signer : signers) {
             for (DocGen_Signature_Attachment__c row : rows) {

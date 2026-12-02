@@ -87,6 +87,7 @@ public with sharing class DocGenSignatureReminderSchedulable implements Schedula
             FROM DocGen_Signer__c
             WHERE
                 Status__c IN ('Pending', 'Viewed')
+                AND Recipient_Type__c != 'Copy'
                 AND CreatedDate < :threshold
                 AND (Reminders_Sent__c = NULL
                 OR Reminders_Sent__c < :scheduleSize)

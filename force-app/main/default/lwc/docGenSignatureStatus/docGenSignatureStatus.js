@@ -113,6 +113,7 @@ export default class DocGenSignatureStatus extends NavigationMixin(LightningElem
                         toggleLabel: expanded ? 'Hide timeline' : 'Show timeline',
                         toggleIcon: expanded ? 'utility:chevrondown' : 'utility:chevronright',
                         hasPlan: !!r.plan,
+                        hasCopies: !!r.copyNames,
                         extendLabel: r.isOpen ? 'Extend link' : 'Reopen link',
                         isEditingExpiry: !!this.editor && this.editor.id === r.id && this.editor.type === 'expiry',
                         isEditingReminders:

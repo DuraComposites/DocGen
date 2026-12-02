@@ -14,6 +14,14 @@ Not yet built or released.
 
 - **Draft documents ([#29](https://github.com/DuraComposites/DocGen/issues/29)).** When a template has **Offer Draft** ticked and makes a PDF, the runner asks **Draft (watermarked)** or **Final**, with no default. A draft prints the org's draft watermark (a Shared Asset chosen in **DocGen → Assets → Draft watermark**) on every page instead of the template's own, and is saved as `DRAFT - <title>`. Finals keep their normal name. **Generate Document** (Flow) has a new **Draft (watermarked)** input. Drafts never go into e-sign: the record-PDF picker hides them and the server refuses them. With no watermark set, a draft fails with a clear message rather than producing an unwatermarked PDF. PDF only; bulk, packets and very large background documents stay Final. Guide: [Generate a draft or a final PDF](UserGuide.md#draft-documents).
 
+### Unreleased: copy recipients
+
+Not yet built or released. Needs the signature email tokens below.
+
+- **Copy recipients on signature requests ([#25](https://github.com/DuraComposites/DocGen/issues/25)).** Each recipient Signs or is a Copy, for information only: a copy never signs, declines or fills inputs, gets no reminders, takes no turn in sequential signing and never holds up completion. Per copy, **Send now** (the request email with a view-only link; the page opens read-only with a "copy for your information" banner) or **Send when complete** (nothing until everyone has signed). Every copy gets the Completion Confirmation with the signed PDF; copies sent now also get the revoked email. New fields `DocGen_Signer__c.Recipient_Type__c` and `Copy_When__c`, `DocGenSigner.recipientType` and `copyWhen` for Flow, a Signs / Copy choice on the send screen, and copies listed apart on the Signature Status card.
+- **Role is a list on the send screen** when the template has role tags: only the template's roles, each to one signer, and Generate waits until every role has a signer (before, a mistyped role left that person nowhere to sign, or handed the role's spots to the first signer). Without role tags it stays a free-text label, blank meaning Signer. A copy has no role.
+- **Email flags `IsSigner` and `IsCopy`** for `{#if}` sections in the request, reminder (`IsSigner` only), revoked and completion emails.
+
 ### Unreleased: signature email tokens
 
 Not yet built or released.

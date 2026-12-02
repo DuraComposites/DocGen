@@ -33,6 +33,8 @@ public without sharing class DocGenSignatureEmailService {
         public String roleName;
         public String signatureUrl;
         public Id contactId;
+        // Dura #25 — a copy recipient (for information only): sets IsCopy, not IsSigner.
+        public Boolean isCopy = false;
 
         public SignerEmail(String signerName, String signerEmail, String roleName, String signatureUrl, Id contactId) {
             this.signerName = signerName;
@@ -40,6 +42,12 @@ public without sharing class DocGenSignatureEmailService {
             this.roleName = roleName;
             this.signatureUrl = signatureUrl;
             this.contactId = contactId;
+        }
+
+        /** Dura #25 — marks this recipient as a copy (true) or a signer. */
+        public SignerEmail asCopy(Boolean copy) {
+            this.isCopy = copy == true;
+            return this;
         }
     }
 
@@ -299,6 +307,8 @@ public without sharing class DocGenSignatureEmailService {
                 requiresVerification
             );
             DocGenEmailTemplateService.putFlag(tokens, DocGenEmailTemplateService.FLAG_HAS_MESSAGE, hasMessage);
+            // Dura #25 — IsSigner / IsCopy for this recipient.
+            DocGenEmailTemplateService.putRecipientFlags(tokens, signer.isCopy);
             DocGenEmailTemplateService.RenderedEmail rendered = DocGenEmailTemplateService.render(
                 templateType,
                 tokens,
@@ -451,7 +461,9 @@ public without sharing class DocGenSignatureEmailService {
                     'Signer_Email__c',
                     'Role_Name__c',
                     'Status__c',
-                    'Signature_Request__c'
+                    'Signature_Request__c',
+                    'Recipient_Type__c',
+                    'Copy_When__c'
                 }
             );
             /* code-analyzer-suppress ApexFlsViolation, DatabaseOperationsMustUseWithSharing */
@@ -462,7 +474,7 @@ public without sharing class DocGenSignatureEmailService {
                     Source_Document_Id__c,
                     CreatedById,
                     (
-                        SELECT Signer_Name__c, Signer_Email__c, Role_Name__c
+                        SELECT Signer_Name__c, Signer_Email__c, Role_Name__c, Recipient_Type__c, Copy_When__c
                         FROM Signers__r
                         WHERE Status__c != 'Signed'
                     )
@@ -505,16 +517,21 @@ public without sharing class DocGenSignatureEmailService {
             for (DocGen_Signer__c signer : req.Signers__r) {
                 if (String.isBlank(signer.Signer_Email__c))
                     continue;
+                // Dura #25 — a copy told only on completion never knew about the request.
+                if (DocGenRecipientTypes.isCompletionOnlyCopy(signer))
+                    continue;
+                Map<String, String> revokedTokens = new Map<String, String>{
+                    'SignerName' => signer.Signer_Name__c,
+                    'SenderName' => senderName,
+                    'DocumentTitle' => documentTitle,
+                    'RoleName' => signer.Role_Name__c,
+                    'RequestId' => String.valueOf(requestId),
+                    'Message' => 'This signature request has been revoked. No further action is required.'
+                };
+                DocGenEmailTemplateService.putRecipientFlags(revokedTokens, DocGenRecipientTypes.isCopy(signer));
                 DocGenEmailTemplateService.RenderedEmail rendered = DocGenEmailTemplateService.render(
                     DocGenEmailTemplateService.TYPE_REVOKED,
-                    new Map<String, String>{
-                        'SignerName' => signer.Signer_Name__c,
-                        'SenderName' => senderName,
-                        'DocumentTitle' => documentTitle,
-                        'RoleName' => signer.Role_Name__c,
-                        'RequestId' => String.valueOf(requestId),
-                        'Message' => 'This signature request has been revoked. No further action is required.'
-                    },
+                    revokedTokens,
                     null,
                     brandId
                 );
@@ -544,6 +561,8 @@ public without sharing class DocGenSignatureEmailService {
             }
             if (viaGraph) {
                 DocGenGraphMail.send(requestId, graphMessages, DocGenEmailTemplateService.TYPE_REVOKED);
+            } else if (capturedForTest != null) {
+                capturedForTest.addAll(emails);
             } else if (!emails.isEmpty()) {
                 Messaging.sendEmail(emails, false);
             }
@@ -702,15 +721,21 @@ public without sharing class DocGenSignatureEmailService {
                 DocGen_Signature_Request__c.sObjectType,
                 new Set<String>{ 'Template__c', 'CreatedById' }
             );
+            // Dura #25 — signers who signed, and every copy (on send or on completion).
+            DocGenFlsGuard.guestAssertAccessible(
+                DocGen_Signer__c.sObjectType,
+                new Set<String>{ 'Signer_Name__c', 'Signer_Email__c', 'Recipient_Type__c', 'Status__c' }
+            );
             /* code-analyzer-suppress ApexFlsViolation, DatabaseOperationsMustUseWithSharing */
             DocGen_Signature_Request__c req = [
                 SELECT
                     Template__c,
                     CreatedById,
                     (
-                        SELECT Signer_Name__c, Signer_Email__c
+                        SELECT Signer_Name__c, Signer_Email__c, Recipient_Type__c
                         FROM Signers__r
-                        WHERE Status__c = 'Signed'
+                        WHERE Status__c = 'Signed' OR Recipient_Type__c = 'Copy'
+                        ORDER BY Sort_Order__c ASC
                     )
                 FROM DocGen_Signature_Request__c
                 WHERE Id = :requestId
@@ -751,9 +776,14 @@ public without sharing class DocGenSignatureEmailService {
                 if (String.isBlank(s.Signer_Email__c)) {
                     continue;
                 }
+                Map<String, String> completionTokens = new Map<String, String>{
+                    'SignerName' => s.Signer_Name__c,
+                    'DocumentTitle' => docTitle
+                };
+                DocGenEmailTemplateService.putRecipientFlags(completionTokens, DocGenRecipientTypes.isCopy(s));
                 DocGenEmailTemplateService.RenderedEmail rendered = DocGenEmailTemplateService.render(
                     DocGenEmailTemplateService.TYPE_COMPLETION,
-                    new Map<String, String>{ 'SignerName' => s.Signer_Name__c, 'DocumentTitle' => docTitle },
+                    completionTokens,
                     null,
                     brandId
                 );

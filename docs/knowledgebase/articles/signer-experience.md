@@ -8,6 +8,8 @@ The invitation identifies the document. Open your own link; each person has a li
 
 If email verification is required, request the code, check the intended inbox, and enter the code. Some requests pre-fill the email address. If verification is off, the link opens the signing document directly.
 
+If you were sent a copy, the page says "You have been sent a copy for your information. No signature is needed." You can read the document; there is nothing to sign. You get the signed PDF by email once everyone has signed.
+
 #### Review and complete the fields
 
 1. Read the document.
