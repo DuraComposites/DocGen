@@ -34,6 +34,7 @@ The list of what this fork changes. Every pull request that changes behaviour ad
 | Conditional sections in email templates (`{#if Flag}…{/if}`, `{#if !Flag}`) in subject, HTML and plain text; flags `RequiresVerification` and `HasMessage`; editor chips and a per-flag preview switch                                                                      | [#28](https://github.com/DuraComposites/DocGen/pull/28) |
 | Completion Confirmation sets Reply-To to the request creator, like the request, reminder and revoked emails                                                                                                                                                                 | [#28](https://github.com/DuraComposites/DocGen/pull/28) |
 | Email tokens `{RecordUrl}` and `{RequestUrl}` (Lightning links) on Signer Completed, All Signatures Complete and Signer Declined                                                                                                                                            | [#28](https://github.com/DuraComposites/DocGen/pull/28) |
+| Copy recipients on signature requests: per recipient Signs or Copy, and for a copy Send now (view-only link) or Send when complete; copies never sign, get no reminders and never hold up completion; every copy gets the signed PDF; email flags `IsSigner` and `IsCopy`   | PR_PLACEHOLDER                                          |
 
 ## Install
 

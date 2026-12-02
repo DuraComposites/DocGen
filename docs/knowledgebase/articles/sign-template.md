@@ -25,8 +25,8 @@ Use `Initials` for initials and `DatePick` for a date the signer chooses. Use `:
 1. Open the Salesforce record and find **DocGen Signature Sender**.
 2. Click **New signature request → DocGen template**.
 3. Choose the template, or several compatible templates for a packet.
-4. Add each signer from Contacts or enter their name and email.
-5. Match each person's **Role** to the template's signature role.
+4. Add each recipient from Contacts or enter their name and email.
+5. For each recipient, choose **Signs** or **Copy (no signature)**. Match each signer's **Role** to the template's signature role; a copy needs no role.
 6. Choose the signing order.
 7. Check expiration, verification, optional message, and other send settings.
 8. Review and send.
@@ -38,6 +38,17 @@ Use `Initials` for initials and `DatePick` for a date the signer chooses. Use `:
 | **Sequential** | One person must finish before the next is invited |
 
 These choices apply to template requests. The uploaded-PDF preparation path uses sequential signing.
+
+#### Copy people in
+
+A copy recipient receives the document for information only. They never sign, decline or fill anything in, they get no reminders, and they never hold up completion. In sequential signing they don't take a turn. For each copy, choose when they hear about it:
+
+| Send the copy          | What the copy gets                                                                                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Send now**           | The request email straight away, with a view-only link. The document opens read-only with "You have been sent a copy for your information. No signature is needed." If the request is revoked, they are told |
+| **Send when complete** | Nothing until everyone has signed: no email and no link                                                                                                                                                      |
+
+Every copy gets the Completion Confirmation with the signed PDF. A copy sent now needs the email code only when the request asks for it. Copies get the same emails as signers, so use the `IsSigner` and `IsCopy` sections in [Email tokens](#email-tokens) to change the wording for them.
 
 #### Send several documents together
 

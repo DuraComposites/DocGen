@@ -38,4 +38,19 @@ global class DocGenSigner {
      */
     @AuraEnabled
     global String formFieldKeys;
+
+    /**
+     * Dura #25: "Signer" (blank, the default) or "Copy". A copy receives the document for
+     * information only: it never signs and never holds up completion.
+     */
+    @AuraEnabled
+    global String recipientType;
+
+    /**
+     * Dura #25: for a copy only, when they hear about it. "On_Send" (blank, the default): the
+     * request email now with a view-only link. "On_Completion": nothing until everyone has
+     * signed, then the signed PDF.
+     */
+    @AuraEnabled
+    global String copyWhen;
 }

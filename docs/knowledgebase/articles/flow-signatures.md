@@ -28,15 +28,19 @@ Create a single **Apex-Defined** variable using the packaged **DocGenSigner** cl
 
 Assign the single signer's fields:
 
-| Field             | Example                                                                                |
-| ----------------- | -------------------------------------------------------------------------------------- |
-| **name**          | Your Contact's full name                                                               |
-| **email**         | Your Contact's email                                                                   |
-| **role**          | `Customer`, matching `{@Signature_Customer:1:Full}`                                    |
-| **contactId**     | The Contact ID, when available                                                         |
-| **formFieldKeys** | The input keys this person fills, comma-separated (used with Assign Inputs Per Signer) |
+| Field             | Example                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **name**          | Your Contact's full name                                                                                                       |
+| **email**         | Your Contact's email                                                                                                           |
+| **role**          | `Customer`, matching `{@Signature_Customer:1:Full}`                                                                            |
+| **contactId**     | The Contact ID, when available                                                                                                 |
+| **formFieldKeys** | The input keys this person fills, comma-separated (used with Assign Inputs Per Signer)                                         |
+| **recipientType** | `Signer` (blank, the default) or `Copy` for someone who only receives the document                                             |
+| **copyWhen**      | For a copy: `On_Send` (blank, the default) sends a view-only link now; `On_Completion` sends nothing until everyone has signed |
 
 Add the populated signer to the collection. Repeat for additional people.
+
+A copy recipient never signs, so it needs no role and no inputs, and it never holds up completion. At least one person must sign: a request where everyone is a copy is refused. An unknown **recipientType** or **copyWhen** stops the Flow with an error rather than guessing.
 
 #### 2. Create the request
 

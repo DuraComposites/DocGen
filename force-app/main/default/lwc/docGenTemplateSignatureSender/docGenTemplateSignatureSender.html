@@ -286,12 +286,45 @@
 
             <!-- Signers Table -->
             <div class="slds-var-m-bottom_medium">
-                <h3 class="slds-text-heading_small slds-var-m-bottom_x-small">Signers</h3>
-                <template for:each={signers} for:item="signer" for:index="index">
+                <h3 class="slds-text-heading_small slds-var-m-bottom_x-small">Recipients</h3>
+                <template for:each={signerRows} for:item="signer" for:index="index">
                     <div
                         key={signer.id}
                         class="slds-box slds-theme_shade slds-var-m-bottom_x-small slds-var-p-around_small"
                     >
+                        <!-- Dura #25: signs, or a copy for information only (sent now or when complete) -->
+                        <div class="slds-grid slds-gutters_x-small slds-wrap slds-var-m-bottom_x-small">
+                            <div class="slds-col slds-size_1-of-1 slds-medium-size_4-of-12">
+                                <lightning-radio-group
+                                    name={signer.typeGroupName}
+                                    label="Recipient"
+                                    type="button"
+                                    options={recipientTypeOptions}
+                                    value={signer.recipientType}
+                                    data-index={index}
+                                    onchange={handleRecipientTypeChange}
+                                >
+                                </lightning-radio-group>
+                            </div>
+                            <template lwc:if={signer.isCopy}>
+                                <div class="slds-col slds-size_1-of-1 slds-medium-size_5-of-12">
+                                    <lightning-radio-group
+                                        name={signer.whenGroupName}
+                                        label="Send the copy"
+                                        type="button"
+                                        options={copyWhenOptions}
+                                        value={signer.copyWhen}
+                                        data-index={index}
+                                        onchange={handleCopyWhenChange}
+                                    >
+                                    </lightning-radio-group>
+                                    <p class="slds-text-body_small slds-text-color_weak">
+                                        Send now: a view-only link with the request. Send when complete: nothing until
+                                        everyone has signed. Every copy gets the signed PDF at the end.
+                                    </p>
+                                </div>
+                            </template>
+                        </div>
                         <div class="slds-grid slds-gutters_x-small slds-wrap">
                             <div class="slds-col slds-size_1-of-1 slds-medium-size_3-of-12">
                                 <lightning-input
@@ -302,7 +335,7 @@
                                     value={signer.roleName}
                                     data-index={index}
                                     onchange={handleRoleChange}
-                                    required
+                                    required={signer.roleRequired}
                                 >
                                 </lightning-input>
                                 <template if:true={hasRoleSuggestions}>
@@ -387,7 +420,7 @@
                 </template>
 
                 <lightning-button
-                    label="Add Signer"
+                    label="Add Recipient"
                     variant="neutral"
                     icon-name="utility:add"
                     onclick={handleAddSigner}
@@ -432,9 +465,9 @@
                 <h2>Signature Links Generated!</h2>
             </div>
             <p class="slds-var-m-bottom_small">Provide each signer with their unique secure link:</p>
-            <template for:each={signerResults} for:item="result">
+            <template for:each={signerResultRows} for:item="result">
                 <div
-                    key={result.signerUrl}
+                    key={result.key}
                     class="slds-box slds-theme_shade slds-var-m-bottom_x-small slds-var-p-around_small"
                 >
                     <div class="slds-grid slds-grid_vertical-align-center slds-wrap">
@@ -445,14 +478,20 @@
                                     <span class="slds-badge slds-var-m-left_x-small">{result.roleName}</span>
                                 </template>
                             </p>
-                            <p class="slds-text-body_small" style="word-break: break-all">
-                                <a href={result.signerUrl} target="_blank">{result.signerUrl}</a>
-                            </p>
+                            <template lwc:if={result.copyLabel}>
+                                <p class="slds-text-body_small slds-text-color_weak">{result.copyLabel}</p>
+                            </template>
+                            <template lwc:if={result.hasLink}>
+                                <p class="slds-text-body_small" style="word-break: break-all">
+                                    <a href={result.signerUrl} target="_blank">{result.signerUrl}</a>
+                                </p>
+                            </template>
                         </div>
                         <div
                             class="slds-col slds-size_1-of-1 slds-medium-size_4-of-12 slds-medium-text-align_right slds-var-m-top_x-small"
                         >
                             <lightning-button
+                                lwc:if={result.hasLink}
                                 icon-name="utility:copy"
                                 label="Copy"
                                 variant="neutral"
@@ -462,6 +501,7 @@
                             >
                             </lightning-button>
                             <lightning-button
+                                lwc:if={result.canVerifyInPerson}
                                 icon-name="utility:user"
                                 label="Sign In Person"
                                 variant="brand-outline"
@@ -540,7 +580,7 @@
                             </div>
                             <template for:each={req.signers} for:item="signer">
                                 <div
-                                    key={signer.signerUrl}
+                                    key={signer.key}
                                     class="slds-box slds-theme_shade slds-var-m-bottom_xx-small slds-var-p-around_x-small"
                                 >
                                     <div class="slds-grid slds-grid_vertical-align-center">
@@ -563,6 +603,11 @@
                                                     >{signer.status}</span
                                                 >
                                             </p>
+                                            <template lwc:if={signer.copyLabel}>
+                                                <p class="slds-text-body_small slds-text-color_weak">
+                                                    {signer.copyLabel}
+                                                </p>
+                                            </template>
                                         </div>
                                         <div class="slds-col slds-no-flex">
                                             <template if:true={signer.canVerifyInPerson}>
@@ -579,6 +624,7 @@
                                                 </lightning-button>
                                             </template>
                                             <lightning-button
+                                                lwc:if={signer.hasLink}
                                                 icon-name="utility:copy"
                                                 label="Copy"
                                                 variant="neutral"

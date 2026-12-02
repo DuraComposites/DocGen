@@ -8,6 +8,13 @@ DocGen is Dura Composites' fork of Portwood, packaged as the managed package `Do
 
 Install in a sandbox: `https://test.salesforce.com/packaging/installPackage.apexp?p0=<Id>`. In production, replace `test` with `login`.
 
+### Unreleased: copy recipients
+
+Not yet built or released. Needs the signature email tokens below.
+
+- **Copy recipients on signature requests ([#25](https://github.com/DuraComposites/DocGen/issues/25)).** Each recipient Signs or is a Copy, for information only: a copy never signs, declines or fills inputs, gets no reminders, takes no turn in sequential signing and never holds up completion. Per copy, **Send now** (the request email with a view-only link; the page opens read-only with a "copy for your information" banner) or **Send when complete** (nothing until everyone has signed). Every copy gets the Completion Confirmation with the signed PDF; copies sent now also get the revoked email. New fields `DocGen_Signer__c.Recipient_Type__c` and `Copy_When__c`, `DocGenSigner.recipientType` and `copyWhen` for Flow, a Signs / Copy choice on the send screen, and copies listed apart on the Signature Status card.
+- **Email flags `IsSigner` and `IsCopy`** for `{#if}` sections in the request, reminder (`IsSigner` only), revoked and completion emails.
+
 ### Unreleased: signature email tokens
 
 Not yet built or released.

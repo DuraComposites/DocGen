@@ -11,6 +11,12 @@ public with sharing class DocGenSignatureSenderController {
         public String signerEmail;
         @AuraEnabled
         public Id signerId; // 1.49 — LWC uses this for in-person PIN bypass
+        // Dura #25 — "Signer" or "Copy", and for a copy when they hear about it. A copy told
+        // only on completion has no link (signerUrl is null).
+        @AuraEnabled
+        public String recipientType;
+        @AuraEnabled
+        public String copyWhen;
     }
 
     /**
@@ -1771,7 +1777,7 @@ public with sharing class DocGenSignatureSenderController {
             // block (one Full + Date per signer) and append it to the merged body so the
             // template signs through the guided path — one signing path for all templates,
             // zero author change. Tag-ful templates skip this entirely.
-            placements = buildSyntheticSignaturePlacements(signerInputs);
+            placements = buildSyntheticSignaturePlacements(signerInputsOnly(signerInputs)); // Dura #25: copies never sign
             body = appendSyntheticSignatureBlock(body, templateType, placements);
         }
 
@@ -1907,7 +1913,7 @@ public with sharing class DocGenSignatureSenderController {
         List<DocGen_Signer__c> signerRecs = [
             SELECT Id, Role_Name__c
             FROM DocGen_Signer__c
-            WHERE Signature_Request__c = :req.Id
+            WHERE Signature_Request__c = :req.Id AND Recipient_Type__c != 'Copy'
             WITH SYSTEM_MODE
             ORDER BY Sort_Order__c ASC
         ];
@@ -2070,7 +2076,7 @@ public with sharing class DocGenSignatureSenderController {
 
             List<PlacementInfo> placements = getTemplateSignaturePlacements(tid);
             if (placements.isEmpty()) {
-                placements = buildSyntheticSignaturePlacements(signerInputs);
+                placements = buildSyntheticSignaturePlacements(signerInputsOnly(signerInputs)); // Dura #25: copies never sign
                 body = appendSyntheticSignatureBlock(body, templateType, placements);
             }
 
@@ -2186,7 +2192,7 @@ public with sharing class DocGenSignatureSenderController {
         List<DocGen_Signer__c> signerRecs = [
             SELECT Id, Role_Name__c
             FROM DocGen_Signer__c
-            WHERE Signature_Request__c = :req.Id
+            WHERE Signature_Request__c = :req.Id AND Recipient_Type__c != 'Copy'
             WITH SYSTEM_MODE
             ORDER BY Sort_Order__c ASC
         ];
@@ -2483,7 +2489,16 @@ public with sharing class DocGenSignatureSenderController {
                 PDF_Internal_Preview__c,
                 Document_Title_Format__c,
                 (
-                    SELECT Id, Signer_Name__c, Signer_Email__c, Role_Name__c, Status__c, Secure_Token__c, Sort_Order__c
+                    SELECT
+                        Id,
+                        Signer_Name__c,
+                        Signer_Email__c,
+                        Role_Name__c,
+                        Status__c,
+                        Secure_Token__c,
+                        Sort_Order__c,
+                        Recipient_Type__c,
+                        Copy_When__c
                     FROM Signers__r
                     ORDER BY Sort_Order__c ASC
                 )
@@ -2535,9 +2550,16 @@ public with sharing class DocGenSignatureSenderController {
                 // after a page refresh, not just the freshly-created result list.
                 // markSignerVerifiedInPerson stays DocGen_Admin-gated + audited.
                 signerMap.put('signerId', signer.Id);
+                // Dura #25 — a copy never signs, so there is nothing to verify in person.
+                Boolean isCopy = DocGenRecipientTypes.isCopy(signer);
+                signerMap.put('isCopy', isCopy);
+                signerMap.put('copyWhen', signer.Copy_When__c);
                 signerMap.put(
                     'canVerifyInPerson',
-                    signer.Status__c != 'Signed' && signer.Status__c != 'Cancelled' && signer.Status__c != 'Declined'
+                    !isCopy &&
+                        signer.Status__c != 'Signed' &&
+                        signer.Status__c != 'Cancelled' &&
+                        signer.Status__c != 'Declined'
                 );
                 signerMap.put('signerName', signer.Signer_Name__c);
                 signerMap.put('signerEmail', signer.Signer_Email__c);
@@ -2549,7 +2571,13 @@ public with sharing class DocGenSignatureSenderController {
                 String signingBase = req.PDF_Internal_Preview__c == true
                     ? URL.getOrgDomainUrl().toExternalForm()
                     : siteUrl;
-                signerMap.put('signerUrl', signingBase + getSigningPdfPagePath() + '?token=' + signer.Secure_Token__c);
+                // Dura #25 — a copy told only on completion has no token and no link.
+                signerMap.put(
+                    'signerUrl',
+                    String.isBlank(signer.Secure_Token__c)
+                        ? null
+                        : signingBase + getSigningPdfPagePath() + '?token=' + signer.Secure_Token__c
+                );
                 signerList.add(signerMap);
             }
             reqMap.put('signers', signerList);
@@ -2977,6 +3005,7 @@ public with sharing class DocGenSignatureSenderController {
      * @param perSendRequire optional per-send override for email verification (#verification);
      *        null = inherit from template/org. perSendPrefill likewise for email pre-fill.
      */
+    @TestVisible
     private static List<SignerResult> createSignersAndNotify(
         Id requestId,
         Id templateId,
@@ -2998,6 +3027,9 @@ public with sharing class DocGenSignatureSenderController {
         String siteUrl = getSiteBaseUrl();
         List<DocGen_Signer__c> signerRecords = new List<DocGen_Signer__c>();
         List<SignerResult> results = new List<SignerResult>();
+        // Dura #25 — a request needs at least one person who signs; copies alone would
+        // complete with nobody signing.
+        assertHasSigner(signerInputs);
 
         for (Integer i = 0; i < signerInputs.size(); i++) {
             Map<String, Object> input = signerInputs[i];
@@ -3005,6 +3037,11 @@ public with sharing class DocGenSignatureSenderController {
             String signerEmail = (String) input.get('signerEmail');
             String roleName = (String) input.get('roleName');
             String contactId = (String) input.get('contactId');
+            // Dura #25 — Signer (default) or Copy; for a copy, On_Send (default) or On_Completion.
+            String recipientType = DocGenRecipientTypes.normaliseType((String) input.get('recipientType'));
+            Boolean isCopy = recipientType == DocGenRecipientTypes.TYPE_COPY;
+            String copyWhen = isCopy ? DocGenRecipientTypes.normaliseWhen((String) input.get('copyWhen')) : null;
+            Boolean completionOnly = copyWhen == DocGenRecipientTypes.WHEN_ON_COMPLETION;
 
             Blob randomBytes = Crypto.generateAesKey(256);
             Blob hash = Crypto.generateDigest(
@@ -3018,14 +3055,18 @@ public with sharing class DocGenSignatureSenderController {
             signer.Role_Name__c = roleName;
             signer.Signer_Name__c = signerName;
             signer.Signer_Email__c = signerEmail;
-            signer.Secure_Token__c = token;
+            // Dura #25 — a copy told only on completion gets no link, so no token.
+            signer.Secure_Token__c = completionOnly ? null : token;
             signer.Status__c = 'Pending';
             signer.Sort_Order__c = i + 1;
+            signer.Recipient_Type__c = recipientType;
+            signer.Copy_When__c = copyWhen;
             if (String.isNotBlank(contactId)) {
                 signer.Contact__c = contactId;
             }
             // Dura: the inputs chosen for this signer at send time (blank = every input).
-            String fieldKeys = (String) input.get('formFieldKeys');
+            // #25: a copy fills none.
+            String fieldKeys = isCopy ? 'none' : (String) input.get('formFieldKeys');
             if (String.isNotBlank(fieldKeys)) {
                 signer.Form_Field_Keys__c = fieldKeys;
             }
@@ -3035,7 +3076,9 @@ public with sharing class DocGenSignatureSenderController {
             sr.signerName = signerName;
             sr.roleName = roleName;
             sr.signerEmail = signerEmail;
-            sr.signerUrl = siteUrl + pagePath + '?token=' + token;
+            sr.signerUrl = completionOnly ? null : siteUrl + pagePath + '?token=' + token;
+            sr.recipientType = recipientType;
+            sr.copyWhen = copyWhen;
             results.add(sr);
         }
 
@@ -3052,7 +3095,9 @@ public with sharing class DocGenSignatureSenderController {
                 'Status__c',
                 'Sort_Order__c',
                 'Contact__c',
-                'Form_Field_Keys__c'
+                'Form_Field_Keys__c',
+                'Recipient_Type__c',
+                'Copy_When__c'
             }
         );
         /* code-analyzer-suppress ApexFlsViolation */
@@ -3092,12 +3137,22 @@ public with sharing class DocGenSignatureSenderController {
             }
 
             List<DocGenSignatureEmailService.SignerEmail> emailList = new List<DocGenSignatureEmailService.SignerEmail>();
+            Boolean firstSignerQueued = false;
             for (Integer i = 0; i < results.size(); i++) {
-                // Sequential: only send to first signer (Sort_Order 1)
-                if (isSequential && i > 0)
-                    break;
-
                 SignerResult sr = results[i];
+                // Dura #25 — copies take no turn: an On_Send copy hears now whatever the
+                // signing order; an On_Completion copy hears nothing until the end.
+                Boolean srIsCopy = sr.recipientType == DocGenRecipientTypes.TYPE_COPY;
+                if (srIsCopy && sr.copyWhen == DocGenRecipientTypes.WHEN_ON_COMPLETION) {
+                    continue;
+                }
+                // Sequential: only the first signer is emailed now (the next one when they sign).
+                if (!srIsCopy) {
+                    if (isSequential && firstSignerQueued) {
+                        continue;
+                    }
+                    firstSignerQueued = true;
+                }
                 Id cId = null;
                 for (Map<String, Object> input : signerInputs) {
                     if (
@@ -3110,12 +3165,13 @@ public with sharing class DocGenSignatureSenderController {
                 }
                 emailList.add(
                     new DocGenSignatureEmailService.SignerEmail(
-                        sr.signerName,
-                        sr.signerEmail,
-                        sr.roleName,
-                        sr.signerUrl,
-                        cId
-                    )
+                            sr.signerName,
+                            sr.signerEmail,
+                            sr.roleName,
+                            sr.signerUrl,
+                            cId
+                        )
+                        .asCopy(srIsCopy)
                 );
             }
             DocGenSignatureEmailService.sendSignatureRequestEmails(
@@ -3128,6 +3184,36 @@ public with sharing class DocGenSignatureSenderController {
         }
 
         return results;
+    }
+
+    /**
+     * Dura #25 — refuses a send whose recipients are all copies: nobody would sign, so the
+     * request could never mean anything.
+     */
+    @TestVisible
+    private static void assertHasSigner(List<Map<String, Object>> signerInputs) {
+        if (signerInputs == null || signerInputs.isEmpty()) {
+            return;
+        }
+        if (signerInputsOnly(signerInputs).isEmpty()) {
+            throw new DocGenException('At least one recipient must sign. Every recipient on this request is a copy.');
+        }
+    }
+
+    /** Dura #25 — the recipients who sign (copies left out), for placements and signature blocks. */
+    @TestVisible
+    private static List<Map<String, Object>> signerInputsOnly(List<Map<String, Object>> signerInputs) {
+        List<Map<String, Object>> out = new List<Map<String, Object>>();
+        if (signerInputs == null) {
+            return out;
+        }
+        for (Map<String, Object> input : signerInputs) {
+            String recipientType = DocGenRecipientTypes.normaliseType((String) input.get('recipientType'));
+            if (recipientType != DocGenRecipientTypes.TYPE_COPY) {
+                out.add(input);
+            }
+        }
+        return out;
     }
 
     /**
@@ -3179,10 +3265,16 @@ public with sharing class DocGenSignatureSenderController {
             }
         );
         /* code-analyzer-suppress ApexFlsViolation */
+        // Dura #25 — a copy told only on completion has no link to resend; an On_Send copy
+        // gets a fresh view link like everyone else.
         List<DocGen_Signer__c> signers = [
-            SELECT Id, Signer_Name__c, Signer_Email__c, Role_Name__c, Contact__c, Status__c
+            SELECT Id, Signer_Name__c, Signer_Email__c, Role_Name__c, Contact__c, Status__c, Recipient_Type__c
             FROM DocGen_Signer__c
-            WHERE Signature_Request__c = :requestId AND Status__c != 'Signed'
+            WHERE
+                Signature_Request__c = :requestId
+                AND Status__c != 'Signed'
+                AND (Recipient_Type__c != 'Copy'
+                OR Copy_When__c != 'On_Completion')
             WITH SYSTEM_MODE
             ORDER BY Sort_Order__c ASC
         ];
@@ -3219,12 +3311,13 @@ public with sharing class DocGenSignatureSenderController {
             String sigUrl = siteUrl + signingPath + '?token=' + newToken;
             emailList.add(
                 new DocGenSignatureEmailService.SignerEmail(
-                    s.Signer_Name__c,
-                    s.Signer_Email__c,
-                    s.Role_Name__c,
-                    sigUrl,
-                    s.Contact__c
-                )
+                        s.Signer_Name__c,
+                        s.Signer_Email__c,
+                        s.Role_Name__c,
+                        sigUrl,
+                        s.Contact__c
+                    )
+                    .asCopy(DocGenRecipientTypes.isCopy(s))
             );
         }
 

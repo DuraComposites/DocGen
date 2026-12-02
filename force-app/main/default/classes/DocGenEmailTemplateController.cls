@@ -105,22 +105,34 @@ public with sharing class DocGenEmailTemplateController {
 
     // Dura #24 — {#if Flag} flags offered per type. HasMessage works on every type
     // that has a {Message}; RequiresVerification only where DocGen knows the
-    // request's verification setting. #25 will add IsSigner / IsCopy / IsDraft.
+    // request's verification setting. #25: IsSigner on every email a signer gets,
+    // IsCopy on the ones a copy recipient gets (request, revoked, completion; copies
+    // get no reminders).
     private static final Map<String, List<String>> TYPE_FLAGS = new Map<String, List<String>>{
         DocGenEmailTemplateService.TYPE_REQUEST => new List<String>{
             DocGenEmailTemplateService.FLAG_REQUIRES_VERIFICATION,
-            DocGenEmailTemplateService.FLAG_HAS_MESSAGE
+            DocGenEmailTemplateService.FLAG_HAS_MESSAGE,
+            DocGenEmailTemplateService.FLAG_IS_SIGNER,
+            DocGenEmailTemplateService.FLAG_IS_COPY
         },
         DocGenEmailTemplateService.TYPE_REMINDER => new List<String>{
             DocGenEmailTemplateService.FLAG_REQUIRES_VERIFICATION,
-            DocGenEmailTemplateService.FLAG_HAS_MESSAGE
+            DocGenEmailTemplateService.FLAG_HAS_MESSAGE,
+            DocGenEmailTemplateService.FLAG_IS_SIGNER
         },
         DocGenEmailTemplateService.TYPE_PIN => new List<String>(),
         DocGenEmailTemplateService.TYPE_SIGNER_COMPLETED => new List<String>(),
         DocGenEmailTemplateService.TYPE_ALL_SIGNED => new List<String>{ DocGenEmailTemplateService.FLAG_HAS_MESSAGE },
         DocGenEmailTemplateService.TYPE_DECLINED => new List<String>{ DocGenEmailTemplateService.FLAG_HAS_MESSAGE },
-        DocGenEmailTemplateService.TYPE_REVOKED => new List<String>{ DocGenEmailTemplateService.FLAG_HAS_MESSAGE },
-        DocGenEmailTemplateService.TYPE_COMPLETION => new List<String>()
+        DocGenEmailTemplateService.TYPE_REVOKED => new List<String>{
+            DocGenEmailTemplateService.FLAG_HAS_MESSAGE,
+            DocGenEmailTemplateService.FLAG_IS_SIGNER,
+            DocGenEmailTemplateService.FLAG_IS_COPY
+        },
+        DocGenEmailTemplateService.TYPE_COMPLETION => new List<String>{
+            DocGenEmailTemplateService.FLAG_IS_SIGNER,
+            DocGenEmailTemplateService.FLAG_IS_COPY
+        }
     };
 
     /**
@@ -603,11 +615,13 @@ public with sharing class DocGenEmailTemplateController {
             'RequestUrl' => orgUrl + '/lightning/r/DocGen_Signature_Request__c/a0X000000000SAMPLE/view',
             'Message' => DocGenEmailTemplateService.defaultMessage(type)
         };
-        // Dura #24 — both flags on by default; the editor switches flip them.
+        // Dura #24 — flags on by default; the editor switches flip them. #25: the
+        // sample recipient is a signer, so IsCopy starts off (IsSigner and IsCopy
+        // are never both true on a real email).
         List<String> flags = TYPE_FLAGS.get(type);
         if (flags != null) {
             for (String flag : flags) {
-                DocGenEmailTemplateService.putFlag(tokens, flag, true);
+                DocGenEmailTemplateService.putFlag(tokens, flag, flag != DocGenEmailTemplateService.FLAG_IS_COPY);
             }
         }
         return tokens;

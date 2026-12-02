@@ -55,6 +55,10 @@ public with sharing class DocGenSignatureStatusController {
         public String statusTone;
         @AuraEnabled
         public String signerNames;
+        // Dura #25 — copy recipients, shown apart from the signers: "Name (on send)" or
+        // "Name (when complete)". Blank when the request has none.
+        @AuraEnabled
+        public String copyNames;
         @AuraEnabled
         public Datetime sentAt;
         @AuraEnabled
@@ -186,7 +190,9 @@ public with sharing class DocGenSignatureStatusController {
                         Reminders_Sent__c,
                         Reminder_Sent_At__c,
                         Visit_Count__c,
-                        Last_Visited_At__c
+                        Last_Visited_At__c,
+                        Recipient_Type__c,
+                        Copy_When__c
                     FROM Signers__r
                     ORDER BY Sort_Order__c ASC NULLS LAST, CreatedDate ASC
                 )
@@ -253,8 +259,21 @@ public with sharing class DocGenSignatureStatusController {
         List<String> nameList = new List<String>();
         List<String> waitingOn = new List<String>();
         Integer signedCount = 0;
+        // Dura #25 — copies are listed apart; they never sign and nobody waits on them.
+        List<String> copyList = new List<String>();
+        List<String> sentCopies = new List<String>();
+        List<DocGen_Signer__c> signerRows = new List<DocGen_Signer__c>();
         for (DocGen_Signer__c s : req.Signers__r) {
             names.put(s.Id, s.Signer_Name__c);
+            if (DocGenRecipientTypes.isCopy(s)) {
+                Boolean atEnd = DocGenRecipientTypes.isCompletionOnlyCopy(s);
+                copyList.add(s.Signer_Name__c + (atEnd ? ' (when complete)' : ' (on send)'));
+                if (!atEnd) {
+                    sentCopies.add(s.Signer_Name__c);
+                }
+                continue;
+            }
+            signerRows.add(s);
             nameList.add(s.Signer_Name__c);
             if (s.Status__c == 'Signed') {
                 signedCount++;
@@ -263,6 +282,7 @@ public with sharing class DocGenSignatureStatusController {
             }
         }
         r.signerNames = String.join(nameList, ', ');
+        r.copyNames = copyList.isEmpty() ? null : String.join(copyList, ', ');
 
         Datetime expiry = req.Expires_At__c != null ? req.Expires_At__c : req.CreatedDate.addHours(48);
         r.expiresAt = expiry;
@@ -287,6 +307,9 @@ public with sharing class DocGenSignatureStatusController {
 
         // --- the timeline ---
         add(r, req.CreatedDate, 'sent', 'Sent to ' + joinNames(nameList));
+        if (!sentCopies.isEmpty()) {
+            add(r, req.CreatedDate, 'sent', 'Copy sent to ' + joinNames(sentCopies));
+        }
 
         Integer totalVisits = 0;
         Datetime lastOpened;
@@ -332,7 +355,7 @@ public with sharing class DocGenSignatureStatusController {
             }
         }
 
-        for (DocGen_Signer__c s : req.Signers__r) {
+        for (DocGen_Signer__c s : signerRows) {
             // Reminders from before the event log: the signer only keeps the latest one.
             if (!signersWithReminderEvents.contains(s.Id) && s.Reminder_Sent_At__c != null) {
                 Integer n = s.Reminders_Sent__c == null ? 1 : s.Reminders_Sent__c.intValue();
@@ -382,7 +405,7 @@ public with sharing class DocGenSignatureStatusController {
         }
 
         // --- status pill and one-line summary ---
-        Integer signerCount = req.Signers__r.size();
+        Integer signerCount = signerRows.size();
         if (req.Status__c == 'Signed') {
             Boolean comments = req.Marked_Up_Documents__c != null && req.Marked_Up_Documents__c > 0;
             r.statusLabel = comments ? 'Approved with comments' : 'Signed';

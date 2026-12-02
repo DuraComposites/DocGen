@@ -19,6 +19,38 @@ import getSendDefaults from '@salesforce/apex/DocGenSignatureReminderRules.getSe
 let signerIdCounter = 0;
 let templateIdCounter = 0;
 
+// Dura #25 — defaults for a new recipient row: signs; a copy hears on send unless changed.
+function newRecipientFields() {
+    return { recipientType: 'Signer', copyWhen: 'On_Send' };
+}
+
+function copyLabel(copyWhen) {
+    return copyWhen === 'On_Completion' ? 'Copy · gets the signed PDF when complete' : 'Copy · view link sent now';
+}
+
+function decorateRecipient(s) {
+    const isCopy = s.recipientType === 'Copy';
+    return {
+        ...s,
+        isCopy,
+        isSigner: !isCopy,
+        roleRequired: !isCopy,
+        typeGroupName: 'recipient-type-' + s.id,
+        whenGroupName: 'copy-when-' + s.id
+    };
+}
+
+function signerResultsToast(results) {
+    const list = results || [];
+    const copies = list.filter((r) => r.recipientType === 'Copy').length;
+    const signers = list.length - copies;
+    let text = 'Signature links generated for ' + signers + ' signer(s).';
+    if (copies > 0) {
+        text += ' ' + copies + ' copy recipient(s) added.';
+    }
+    return text;
+}
+
 export default class DocGenTemplateSignatureSender extends NavigationMixin(LightningElement) {
     @api recordId;
 
@@ -165,7 +197,9 @@ export default class DocGenTemplateSignatureSender extends NavigationMixin(Light
         if (this.selectedTemplates.length === 0 || this.signers.length === 0) return true;
         if (this.attachmentsRequired && !this.hasSelectedAttachments) return true; // #412
         if (this.scheduleInvalid) return true; // Dura: expiry or reminder dates out of range
-        return this.signers.some((s) => !s.signerName || !s.signerEmail || !s.roleName);
+        // Dura #25: someone has to sign; a copy needs no role.
+        if (!this.signers.some((s) => s.recipientType !== 'Copy')) return true;
+        return this.signers.some((s) => !s.signerName || !s.signerEmail || (s.recipientType !== 'Copy' && !s.roleName));
     }
 
     get isRemoveDisabled() {
@@ -236,6 +270,19 @@ export default class DocGenTemplateSignatureSender extends NavigationMixin(Light
             result.push({ role, summary: parts.join(', ') || '1 signature' });
         }
         return result;
+    }
+
+    // Dura #25: results with a stable key and the copy flags (a copy told only on completion
+    // has no link to show or copy).
+    get signerResultRows() {
+        return (this.signerResults || []).map((r, i) => ({
+            ...r,
+            key: r.signerId || 'result-' + i,
+            hasLink: !!r.signerUrl,
+            isCopy: r.recipientType === 'Copy',
+            copyLabel: r.recipientType === 'Copy' ? copyLabel(r.copyWhen) : null,
+            canVerifyInPerson: r.recipientType !== 'Copy' && !!r.signerUrl
+        }));
     }
 
     get generateButtonLabel() {
@@ -708,7 +755,8 @@ export default class DocGenTemplateSignatureSender extends NavigationMixin(Light
                     roleName,
                     contactId: '',
                     signerName: '',
-                    signerEmail: ''
+                    signerEmail: '',
+                    ...newRecipientFields()
                 };
             });
         }
@@ -857,8 +905,47 @@ export default class DocGenTemplateSignatureSender extends NavigationMixin(Light
     handleAddSigner() {
         this.signers = [
             ...this.signers,
-            { id: ++signerIdCounter, roleName: '', contactId: '', signerName: '', signerEmail: '' }
+            {
+                id: ++signerIdCounter,
+                roleName: '',
+                contactId: '',
+                signerName: '',
+                signerEmail: '',
+                ...newRecipientFields()
+            }
         ];
+    }
+
+    // Dura #25 — Signs or Copy per recipient; for a copy, Send now or Send when complete.
+    get recipientTypeOptions() {
+        return [
+            { label: 'Signs', value: 'Signer' },
+            { label: 'Copy (no signature)', value: 'Copy' }
+        ];
+    }
+
+    get copyWhenOptions() {
+        return [
+            { label: 'Send now', value: 'On_Send' },
+            { label: 'Send when complete', value: 'On_Completion' }
+        ];
+    }
+
+    // The rows with the flags the template needs (a copy has no role and no turn).
+    get signerRows() {
+        return this.signers.map((s) => decorateRecipient(s));
+    }
+
+    handleRecipientTypeChange(event) {
+        const index = parseInt(event.currentTarget.dataset.index, 10);
+        const recipientType = event.detail.value;
+        this.signers = this.signers.map((s, i) => (i === index ? { ...s, recipientType } : s));
+    }
+
+    handleCopyWhenChange(event) {
+        const index = parseInt(event.currentTarget.dataset.index, 10);
+        const copyWhen = event.detail.value;
+        this.signers = this.signers.map((s, i) => (i === index ? { ...s, copyWhen } : s));
     }
 
     handleRemoveSigner(event) {
@@ -915,12 +1002,18 @@ export default class DocGenTemplateSignatureSender extends NavigationMixin(Light
         this.isLoading = true;
         this.error = undefined;
         try {
-            const signersPayload = this.signers.map((s) => ({
-                roleName: s.roleName,
-                contactId: s.contactId || null,
-                signerName: s.signerName,
-                signerEmail: s.signerEmail
-            }));
+            const signersPayload = this.signers.map((s) => {
+                const isCopy = s.recipientType === 'Copy';
+                return {
+                    // Dura #25: a copy needs no role; it never fills a signature tag.
+                    roleName: isCopy ? s.roleName || 'Copy' : s.roleName,
+                    contactId: s.contactId || null,
+                    signerName: s.signerName,
+                    signerEmail: s.signerEmail,
+                    recipientType: isCopy ? 'Copy' : 'Signer',
+                    copyWhen: isCopy ? s.copyWhen || 'On_Send' : null
+                };
+            });
             const signersJson = JSON.stringify(signersPayload);
 
             const titleFormat = (this.documentTitleFormat || '').trim() || null;
@@ -967,11 +1060,7 @@ export default class DocGenTemplateSignatureSender extends NavigationMixin(Light
             }
 
             this.dispatchEvent(new CustomEvent('requestcreated'));
-            this.showToast(
-                'Success',
-                'Signature links generated for ' + this.signerResults.length + ' signer(s).',
-                'success'
-            );
+            this.showToast('Success', signerResultsToast(this.signerResults), 'success');
             if (this.showPreviousRequests) this.loadPreviousRequests();
         } catch (err) {
             this.error = 'Error generating links: ' + (err.body ? err.body.message : err.message);
@@ -1001,8 +1090,12 @@ export default class DocGenTemplateSignatureSender extends NavigationMixin(Light
                         : req.status === 'In Progress'
                           ? 'slds-badge slds-theme_warning'
                           : 'slds-badge',
-                signers: (req.signers || []).map((s) => ({
+                signers: (req.signers || []).map((s, i) => ({
                     ...s,
+                    // Dura #25: a copy told only on completion has no link, so key on the row.
+                    key: s.signerId || req.id + '-' + i,
+                    hasLink: !!s.signerUrl,
+                    copyLabel: s.isCopy ? copyLabel(s.copyWhen) : null,
                     statusIcon:
                         s.status === 'Signed'
                             ? 'utility:check'
@@ -1111,6 +1204,7 @@ export default class DocGenTemplateSignatureSender extends NavigationMixin(Light
 
     handleCopyAllUrls() {
         const allText = this.signerResults
+            .filter((r) => !!r.signerUrl)
             .map((r) => `${r.signerName}${r.roleName ? ' (' + r.roleName + ')' : ''}: ${r.signerUrl}`)
             .join('\n');
         this._copyToClipboard(allText);
