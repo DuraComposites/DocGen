@@ -2009,7 +2009,7 @@
 
                         <div class="pdf-action-bar">
                             <div class="signer-context">
-                                Signing as: <strong id="pdf-signer-name"></strong>
+                                <span id="pdf-signer-label">Signing as:</span> <strong id="pdf-signer-name"></strong>
                                 <span id="pdf-progress-info" style="display: none"></span>
                             </div>
                             <button id="btn-decline" class="btn btn-destructive" type="button">Decline</button>
@@ -4326,6 +4326,8 @@
                         // Dura #25: a copy recipient reads the document only. Same read-only
                         // mode as above, with the copy banner; the server refuses any action too.
                         if (data.isCopy) {
+                            // A copy isn't signing: name who the copy was sent to.
+                            document.getElementById('pdf-signer-label').textContent = 'Sent to:';
                             var copyNotice = document.createElement('div');
                             copyNotice.id = 'turn-notice';
                             copyNotice.className = 'turn-notice';
