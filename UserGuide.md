@@ -1147,6 +1147,12 @@ For a Letter page, use **816 × 1056 pixels** at 96 DPI. For A4, use **794 × 11
 
 Use a picture for a text watermark such as DRAFT. Word's text-watermark and rotation settings do not reliably carry into PDF; a pre-rendered image is easier to control.
 
+The watermark is sized to the page and centred on it. Three limits in PDF output:
+
+- It is drawn inside the page margins only. Anything in the margins is cut off, and it never covers a running header or footer, so keep the mark inside the body area.
+- It is centred using the page's normal margins. A page with different margins, such as a cover set by `@page :first`, shows the watermark off-centre by the difference.
+- For an HTML template the size comes from the template's own `@page` size, unless the template record has Landscape, A4 or Legal chosen. To nudge it, add `.docgen-watermark { margin-top: -120mm !important; }` (or `margin-left`) to the template's CSS.
+
 #### Check more than the first page
 
 Use a record with long text and many table rows. Inspect headers, footers, the last row of a page, blank space, and the last page. In Word, section breaks and different-first-page settings can also affect the PDF.
@@ -1390,7 +1396,7 @@ Drafts are **PDF only**, from Word, HTML and Canvas templates. Bulk generation, 
 
 #### Set it up
 
-1. **Make the watermark image.** A transparent PNG the shape of your page (portrait A4 or Letter) with diagonal "DRAFT" text in a light colour. It is stretched to fill the page, so draw it at page proportions. PDF output can't rotate text, so the diagonal has to be in the image.
+1. **Make the watermark image.** A transparent PNG the shape of your page (portrait A4 or Letter) with diagonal "DRAFT" text in a light colour. It is stretched to fill the page, so draw it at page proportions. PDF output can't rotate text, so the diagonal has to be in the image. It is drawn inside the page margins only and never over the header or footer, so keep the text inside the body area (see the watermark limits in [page layout](#page-layout)).
 2. **Upload it as a Shared Asset.** Open **DocGen → Assets → Images**, choose **New Asset**, and upload the PNG.
 3. **Choose it as the draft watermark.** On the same tab, under **Draft watermark**, pick the asset and choose **Save**.
 4. **Turn drafts on for each template that needs them.** Open the template, find **Visibility & Sort**, and switch on **Offer Draft**. Only PDF templates with it on ask the question. Templates that never need drafts, such as certificates or delivery notes, leave it off.
