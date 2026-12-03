@@ -18,7 +18,7 @@ Drafts are **PDF only**, from Word, HTML and Canvas templates. Bulk generation, 
 
 #### Set it up
 
-1. **Make the watermark image.** A transparent PNG the shape of your page (portrait A4 or Letter) with diagonal "DRAFT" text in a light colour. It is stretched to fill the page, so draw it at page proportions. PDF output can't rotate text, so the diagonal has to be in the image.
+1. **Make the watermark image.** A transparent PNG the shape of your page (portrait A4 or Letter) with diagonal "DRAFT" text in a light colour. It is stretched to fill the page, so draw it at page proportions. PDF output can't rotate text, so the diagonal has to be in the image. It is drawn inside the page margins only and never over the header or footer, so keep the text inside the body area (see the watermark limits in [page layout](#page-layout)).
 2. **Upload it as a Shared Asset.** Open **DocGen → Assets → Images**, choose **New Asset**, and upload the PNG.
 3. **Choose it as the draft watermark.** On the same tab, under **Draft watermark**, pick the asset and choose **Save**.
 4. **Turn drafts on for each template that needs them.** Open the template, find **Visibility & Sort**, and switch on **Offer Draft**. Only PDF templates with it on ask the question. Templates that never need drafts, such as certificates or delivery notes, leave it off.

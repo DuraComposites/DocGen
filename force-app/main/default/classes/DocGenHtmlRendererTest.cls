@@ -3167,7 +3167,7 @@ private class DocGenHtmlRendererTest {
             String bare = '<div>@page is elsewhere</div>';
             String out = DocGenHtmlRenderer.injectAdminWatermarkIntoHtml(bare);
             System.assert(out.startsWith('<div class="docgen-watermark"'), 'Overlay prepends when no body tag');
-            System.assert(out.contains('width:8.5in'), 'Defaults to Letter portrait when no @page size');
+            System.assert(out.contains('width:8.500in'), 'Defaults to Letter portrait when no @page size');
             String sized = '<html><head><style>@page { size: 8.5in 14in; margin: 0.5in; }</style></head><body>x</body></html>';
             String out2 = DocGenHtmlRenderer.injectAdminWatermarkIntoHtml(sized);
             System.assert(out2.contains('width:8.500in'), 'Explicit inch width honored — got: ' + out2);
@@ -3177,10 +3177,7 @@ private class DocGenHtmlRendererTest {
             DocGenHtmlRenderer.orientationOverride = 'Landscape';
             try {
                 String out3 = DocGenHtmlRenderer.injectAdminWatermarkIntoHtml(sized);
-                System.assert(
-                    out3.contains('width:14in') || out3.contains('width:14.0in'),
-                    'Legal landscape width from override — got: ' + out3
-                );
+                System.assert(out3.contains('width:14.000in'), 'Legal landscape width from override — got: ' + out3);
             } finally {
                 DocGenHtmlRenderer.pageSizeOverride = null;
                 DocGenHtmlRenderer.orientationOverride = null;
@@ -3188,6 +3185,154 @@ private class DocGenHtmlRendererTest {
         } finally {
             DocGenHtmlRenderer.overrideWatermarkCvId = null;
         }
+    }
+
+    // ---------------------------------------------------------------- #36 overlay
+
+    private static final String WM_IMG_BLOCK = 'style="display:block;margin:0;padding:0;border:0;';
+
+    @IsTest
+    static void watermarkOverlay_imageIsBlock_andCentresOnPageNotContentArea() {
+        // A4, @page margins 15mm top / 45mm bottom / 0 sides (the Dura quote layout).
+        String out = DocGenHtmlRenderer.buildWatermarkOverlay(
+            '/sfc/servlet.shepherd/version/download/068000000000999',
+            8.268,
+            11.693,
+            new List<Decimal>{ 15 / 25.4, 0, 45 / 25.4, 0 }
+        );
+        System.assert(out.contains(WM_IMG_BLOCK), 'Image must be display:block (#36) — got: ' + out);
+        System.assert(out.contains('width:8.268in;height:11.693in;'), 'Image keeps the page size, not stretched');
+        // -148.5mm + (45mm - 15mm) / 2 = -133.5mm = -5.256in
+        System.assert(out.contains('margin-top:-5.256in'), 'Vertical offset centres on the page — got: ' + out);
+        System.assert(out.contains('margin-left:-4.134in'), 'Equal side margins: half the page width');
+        System.assert(out.contains('position:fixed;top:50%;left:50%;'), 'Still a fixed overlay');
+        System.assert(out.contains('z-index:0'), 'Layering unchanged');
+    }
+
+    @IsTest
+    static void watermarkOverlay_nullMarginsCountAsZero() {
+        String out = DocGenHtmlRenderer.buildWatermarkOverlay('/x/068', 8.5, 11, null);
+        System.assert(out.contains('margin-left:-4.250in;margin-top:-5.500in;'), 'No margins: plain half-page offset');
+    }
+
+    @IsTest
+    static void parseCssPageBox_shorthandLonghandAndCascade() {
+        DocGenHtmlRenderer.CssPageBox two = DocGenHtmlRenderer.parseCssPageBox(
+            '<style>@page { size: A4; margin: 10mm 20mm; }</style>'
+        );
+        System.assertEquals(8.268, two.width, 'A4 width');
+        System.assertEquals(0.394, two.margins[0].setScale(3), 'margin: 10mm 20mm → top 10mm');
+        System.assertEquals(0.787, two.margins[1].setScale(3), '→ right 20mm');
+        System.assertEquals(0.394, two.margins[2].setScale(3), '→ bottom 10mm');
+        System.assertEquals(0.787, two.margins[3].setScale(3), '→ left 20mm');
+
+        // Engine @page first, author @page later: the later declarations win, a
+        // longhand overrides one side of the earlier shorthand, :first is ignored.
+        DocGenHtmlRenderer.CssPageBox cascade = DocGenHtmlRenderer.parseCssPageBox(
+            '<style>@page { size: 8.5in 11in; margin: 1in; @top-center { content: element(h); } }</style>' +
+            '<style>@page { size: A4 landscape; margin-top: 15mm; } @page :first { margin: 0; size: 4in 6in; }</style>'
+        );
+        System.assertEquals(11.693, cascade.width, 'Author size wins over the engine size');
+        System.assertEquals(8.268, cascade.height, 'Landscape');
+        System.assertEquals(0.591, cascade.margins[0].setScale(3), 'margin-top longhand wins');
+        System.assertEquals(1.000, cascade.margins[2].setScale(3), 'Bottom keeps the engine shorthand');
+
+        DocGenHtmlRenderer.CssPageBox unreadable = DocGenHtmlRenderer.parseCssPageBox(
+            '<style>@page { margin: auto; }</style>'
+        );
+        System.assertEquals(null, unreadable.margins[0], 'auto is ignored, not guessed');
+        System.assertEquals(null, unreadable.width, 'No size declared');
+    }
+
+    @IsTest
+    static void injectAdminWatermark_recordDefaultsDoNotBeatA4Page() {
+        // #36 point 2 — the record defaults (Letter, Portrait) are not a deliberate
+        // choice (#243), so the template's A4 @page sets the overlay size.
+        DocGenHtmlRenderer.overrideWatermarkCvId = '068000000000999';
+        DocGenHtmlRenderer.pageSizeOverride = 'Letter';
+        DocGenHtmlRenderer.orientationOverride = 'Portrait';
+        try {
+            String html =
+                '<html><head><style>@page { size: A4; margin: 15mm 0 45mm 0; } @page :first { margin: 0; }' +
+                '</style></head><body><p>x</p></body></html>';
+            String out = DocGenHtmlRenderer.injectAdminWatermarkIntoHtml(html);
+            System.assert(out.contains('width:8.268in;height:11.693in;'), 'A4 overlay, not Letter — got: ' + out);
+            System.assert(out.contains('margin-top:-5.256in'), 'Centred on the A4 page box');
+            System.assert(out.contains(WM_IMG_BLOCK), 'Image is display:block');
+        } finally {
+            DocGenHtmlRenderer.overrideWatermarkCvId = null;
+            DocGenHtmlRenderer.pageSizeOverride = null;
+            DocGenHtmlRenderer.orientationOverride = null;
+        }
+    }
+
+    @IsTest
+    static void injectAdminWatermark_explicitRecordChoiceWins() {
+        DocGenHtmlRenderer.overrideWatermarkCvId = '068000000000999';
+        String html = '<html><head><style>@page { size: letter; margin: 1in; }</style></head><body>x</body></html>';
+        try {
+            DocGenHtmlRenderer.pageSizeOverride = 'A4';
+            DocGenHtmlRenderer.orientationOverride = 'Portrait';
+            String a4 = DocGenHtmlRenderer.injectAdminWatermarkIntoHtml(html);
+            System.assert(a4.contains('width:8.268in;height:11.693in;'), 'A4 picked on the record wins — ' + a4);
+
+            DocGenHtmlRenderer.pageSizeOverride = 'Letter';
+            DocGenHtmlRenderer.orientationOverride = 'Landscape';
+            String land = DocGenHtmlRenderer.injectAdminWatermarkIntoHtml(html);
+            System.assert(
+                land.contains('width:11.000in;height:8.500in;'),
+                'Landscape picked on the record wins — ' + land
+            );
+        } finally {
+            DocGenHtmlRenderer.overrideWatermarkCvId = null;
+            DocGenHtmlRenderer.pageSizeOverride = null;
+            DocGenHtmlRenderer.orientationOverride = null;
+        }
+    }
+
+    @IsTest
+    static void convertToHtml_adminWatermark_usesSharedOverlay() {
+        DocGenHtmlRenderer.overrideWatermarkCvId = '068000000000999';
+        try {
+            // Letter, 1in top / 2in bottom / 1in sides.
+            String docXml =
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+                '<w:p><w:r><w:t>Body</w:t></w:r></w:p>' +
+                '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
+                '<w:pgMar w:top="1440" w:right="1440" w:bottom="2880" w:left="1440"/></w:sectPr>' +
+                '</w:body></w:document>';
+            String html = DocGenHtmlRenderer.convertToHtml(docXml, new Map<String, String>(), null);
+            System.assert(html.contains('class="docgen-watermark"'), 'Overlay emitted');
+            System.assert(html.contains(WM_IMG_BLOCK), 'Image is display:block — got: ' + html);
+            // -5.5in + (2in - 1in) / 2 = -5in
+            System.assert(html.contains('margin-left:-4.250in;margin-top:-5.000in;'), 'Centred on the page');
+        } finally {
+            DocGenHtmlRenderer.overrideWatermarkCvId = null;
+        }
+    }
+
+    @IsTest
+    static void convertToHtml_vmlWatermark_usesSharedOverlay() {
+        String headerXml =
+            '<w:hdr><w:p><w:r><w:pict>' +
+            '<v:shape id="PowerPlusWaterMarkObject" style="position:absolute;width:468pt;height:240pt" type="#_x0000_t75">' +
+            '<v:imagedata r:id="rIdImg1" o:title=""/>' +
+            '</v:shape>' +
+            '</w:pict></w:r></w:p></w:hdr>';
+        String docXml =
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+            '<!-- DOCGEN_HEADER_START -->' +
+            headerXml +
+            '<!-- DOCGEN_HEADER_END -->' +
+            '<w:p><w:r><w:t>Body</w:t></w:r></w:p></w:body></w:document>';
+        Map<String, String> images = new Map<String, String>{
+            'rIdImg1' => '/sfc/servlet.shepherd/version/download/068000000000000'
+        };
+        String html = DocGenHtmlRenderer.convertToHtml(docXml, images, null);
+        System.assert(html.contains('class="docgen-watermark"'), 'VML watermark still gets the overlay — ' + html);
+        System.assert(html.contains(WM_IMG_BLOCK), 'Image is display:block');
+        System.assert(html.contains('width:8.500in;height:11.000in;'), 'Fills the Letter page');
+        System.assert(html.contains('068000000000000'), 'Overlay uses the VML image');
     }
 
     @IsTest

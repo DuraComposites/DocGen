@@ -40,6 +40,12 @@ For a Letter page, use **816 × 1056 pixels** at 96 DPI. For A4, use **794 × 11
 
 Use a picture for a text watermark such as DRAFT. Word's text-watermark and rotation settings do not reliably carry into PDF; a pre-rendered image is easier to control.
 
+The watermark is sized to the page and centred on it. Three limits in PDF output:
+
+- It is drawn inside the page margins only. Anything in the margins is cut off, and it never covers a running header or footer, so keep the mark inside the body area.
+- It is centred using the page's normal margins. A page with different margins, such as a cover set by `@page :first`, shows the watermark off-centre by the difference.
+- For an HTML template the size comes from the template's own `@page` size, unless the template record has Landscape, A4 or Legal chosen. To nudge it, add `.docgen-watermark { margin-top: -120mm !important; }` (or `margin-left`) to the template's CSS.
+
 #### Check more than the first page
 
 Use a record with long text and many table rows. Inspect headers, footers, the last row of a page, blank space, and the last page. In Word, section breaks and different-first-page settings can also affect the PDF.

@@ -72,8 +72,13 @@ public with sharing class DocGenHtmlRenderer {
      * Emits the same position:fixed full-page overlay the DOCX path uses:
      * Flying Saucer repeats fixed elements on every page and ignores @page
      * background-size, so the overlay is the mechanism that actually renders.
-     * Page dimensions come from the template's page-setup overrides when set,
-     * otherwise from the HTML's own @page size declaration, defaulting to Letter.
+     *
+     * #36 — the page size follows the #243 rule (DocGenService.hasExplicitPageOverride):
+     * the record's Page Size / Orientation win only when they are a deliberate,
+     * non-default choice (Landscape / Legal / A4). Otherwise the document's own
+     * @page size wins, so the Letter/Portrait record defaults no longer turn an A4
+     * template's watermark into a Letter-sized one. The margins used to centre the
+     * overlay on the page are read from the document's effective default @page.
      */
     public static String injectAdminWatermarkIntoHtml(String html) {
         if (String.isBlank(overrideWatermarkCvId) || String.isBlank(html)) {
@@ -81,35 +86,35 @@ public with sharing class DocGenHtmlRenderer {
         }
         Decimal pgW = 8.5;
         Decimal pgH = 11.0;
-        if (String.isNotBlank(orientationOverride) || String.isNotBlank(pageSizeOverride)) {
-            Map<String, Decimal> dims = parsePageDimensions(html);
-            pgW = dims.get('pageWidth');
-            pgH = dims.get('pageHeight');
-        } else {
-            List<Decimal> cssDims = parseCssPageSizeInches(html);
-            if (cssDims != null) {
-                pgW = cssDims[0];
-                pgH = cssDims[1];
-            }
+        Map<String, Decimal> recordDims = null;
+        CssPageBox box = parseCssPageBox(html);
+        Boolean hasRecordPage = String.isNotBlank(orientationOverride) || String.isNotBlank(pageSizeOverride);
+        if (DocGenService.hasExplicitPageOverride()) {
+            recordDims = parsePageDimensions(html);
+        } else if (box.width != null) {
+            pgW = box.width;
+            pgH = box.height;
+        } else if (hasRecordPage) {
+            recordDims = parsePageDimensions(html);
         }
-        String safeOverride = sanitizeCssUrlToken(overrideWatermarkCvId);
-        String adminSrc = '/sfc/servlet.shepherd/version/download/' + safeOverride;
-        Decimal halfW = (pgW / 2).setScale(3);
-        Decimal halfH = (pgH / 2).setScale(3);
-        String overlay =
-            '<div class="docgen-watermark" style="position:fixed;top:50%;left:50%;' +
-            'margin-left:-' +
-            halfW +
-            'in;margin-top:-' +
-            halfH +
-            'in;z-index:0;pointer-events:none;">' +
-            '<img src="' +
-            adminSrc +
-            '" style="width:' +
-            pgW +
-            'in;height:' +
-            pgH +
-            'in;"/></div>';
+        if (recordDims != null) {
+            pgW = recordDims.get('pageWidth');
+            pgH = recordDims.get('pageHeight');
+        }
+        // Margins: what the document actually declares wins; a side it leaves
+        // undeclared falls back to the record preset when the record set the page
+        // size, else 0 (no offset, the pre-#36 behaviour).
+        List<Decimal> margins = new List<Decimal>();
+        List<String> sides = new List<String>{ 'marginTop', 'marginRight', 'marginBottom', 'marginLeft' };
+        for (Integer i = 0; i < 4; i++) {
+            Decimal m = box.margins[i];
+            if (m == null) {
+                m = recordDims != null ? recordDims.get(sides[i]) : 0;
+            }
+            margins.add(m);
+        }
+        String adminSrc = '/sfc/servlet.shepherd/version/download/' + sanitizeCssUrlToken(overrideWatermarkCvId);
+        String overlay = buildWatermarkOverlay(adminSrc, pgW, pgH, margins);
         Matcher bodyOpen = Pattern.compile('(?is)<body\\b[^>]*>').matcher(html);
         if (bodyOpen.find()) {
             return html.substring(0, bodyOpen.end()) + overlay + html.substring(bodyOpen.end());
@@ -118,21 +123,172 @@ public with sharing class DocGenHtmlRenderer {
     }
 
     /**
-     * Parses `@page { size: ... }` from source CSS into inches. Handles explicit
-     * two-value sizes with in/mm/cm/pt/px units and the Letter/A4/Legal keywords
-     * with an optional `landscape` modifier. Returns null when the HTML declares
-     * no usable size (caller falls back to Letter portrait).
+     * #36 — builds the full-page watermark overlay. The one builder for all three
+     * paths: HTML templates (injectAdminWatermarkIntoHtml), the admin-uploaded
+     * watermark on Word templates and the Word VML watermark (both in convertToHtml).
+     *
+     * Flying Saucer positions a position:fixed box against each page's CONTENT
+     * area and clips it there, so `top:50%;left:50%` is the centre of the content
+     * area, not of the sheet. The negative margins are therefore half the page
+     * size, corrected by half the difference between opposite margins, which puts
+     * the image's centre on the page centre. The image is display:block: an inline
+     * <img> sits in a line box that Flying Saucer misplaces when the box has a
+     * negative margin-top (the drop varied with fonts and content, issue #36).
+     *
+     * Limits, measured in #36: a page whose margins differ from the default @page
+     * (an `@page :first` cover) is off by the difference; the overlay cannot reach
+     * the margin boxes, so it never covers a running header or footer, and anything
+     * outside the content area is clipped. Templates can fine-tune with
+     * `.docgen-watermark { margin-top: ... !important }`.
+     *
+     * @param src     image URL (sanitized here as well)
+     * @param pageW   page width in inches
+     * @param pageH   page height in inches
+     * @param margins default @page margins in inches, [top, right, bottom, left];
+     *                null or missing entries count as 0
      */
-    private static List<Decimal> parseCssPageSizeInches(String html) {
-        Matcher pageBlock = Pattern.compile('(?is)@page[^\\{]*\\{([^\\}]*)\\}').matcher(html);
-        if (!pageBlock.find()) {
+    @TestVisible
+    private static String buildWatermarkOverlay(String src, Decimal pageW, Decimal pageH, List<Decimal> margins) {
+        Decimal mTop = marginAt(margins, 0);
+        Decimal mRight = marginAt(margins, 1);
+        Decimal mBottom = marginAt(margins, 2);
+        Decimal mLeft = marginAt(margins, 3);
+        Decimal offsetLeft = ((mRight - mLeft) / 2 - pageW / 2).setScale(3);
+        Decimal offsetTop = ((mBottom - mTop) / 2 - pageH / 2).setScale(3);
+        String size = 'width:' + pageW.setScale(3) + 'in;height:' + pageH.setScale(3) + 'in;';
+        return '<div class="docgen-watermark" style="position:fixed;top:50%;left:50%;' +
+            'margin-left:' +
+            offsetLeft +
+            'in;margin-top:' +
+            offsetTop +
+            'in;' +
+            size +
+            'z-index:0;pointer-events:none;">' +
+            '<img src="' +
+            sanitizeCssUrlToken(src) +
+            '" style="display:block;margin:0;padding:0;border:0;' +
+            size +
+            '"/></div>';
+    }
+
+    private static Decimal marginAt(List<Decimal> margins, Integer i) {
+        return margins != null && margins.size() > i && margins[i] != null ? margins[i] : 0;
+    }
+
+    /** #36 — the effective default page box of an HTML document, in inches. */
+    @TestVisible
+    private class CssPageBox {
+        public Decimal width;
+        public Decimal height;
+        // [top, right, bottom, left]; null = not declared
+        public List<Decimal> margins = new List<Decimal>{ null, null, null, null };
+    }
+
+    /**
+     * #36 — reads the effective default @page box from an HTML document: every
+     * `@page { ... }` block without a page selector (`:first`, `:left`, named pages
+     * are skipped), in document order, later declarations winning as in the CSS
+     * cascade. That matters because the engine's own @page is emitted before the
+     * author's. Reads `size`, the `margin` shorthand (1 to 4 values) and the four
+     * margin longhands in in/mm/cm/pt/px (or a bare 0). A declaration in any other
+     * unit (auto, %) is ignored rather than guessed.
+     */
+    @TestVisible
+    private static CssPageBox parseCssPageBox(String html) {
+        CssPageBox box = new CssPageBox();
+        if (String.isBlank(html)) {
+            return box;
+        }
+        Matcher pageBlock = Pattern.compile('(?is)@page([^\\{]*)\\{([^\\}]*)\\}').matcher(html);
+        Pattern declPattern = Pattern.compile(
+            '(?i)(?:^|[;\\{])\\s*(size|margin(?:-top|-right|-bottom|-left)?)\\s*:\\s*([^;\\}\\{]*)'
+        );
+        while (pageBlock.find()) {
+            if (String.isNotBlank(pageBlock.group(1))) {
+                continue; // :first, :left, named page — not the default page box
+            }
+            Matcher decl = declPattern.matcher(pageBlock.group(2));
+            while (decl.find()) {
+                String prop = decl.group(1).toLowerCase();
+                String val = decl.group(2).trim().toLowerCase().replace('!important', '').trim();
+                if (prop == 'size') {
+                    List<Decimal> dims = parseCssSizeValue(val);
+                    if (dims != null) {
+                        box.width = dims[0];
+                        box.height = dims[1];
+                    }
+                    continue;
+                }
+                List<Decimal> lengths = parseCssLengthsInches(val);
+                if (lengths == null) {
+                    continue;
+                }
+                if (prop == 'margin') {
+                    Decimal t = lengths[0];
+                    Decimal r = lengths.size() >= 2 ? lengths[1] : t;
+                    Decimal b = lengths.size() >= 3 ? lengths[2] : t;
+                    Decimal l = lengths.size() >= 4 ? lengths[3] : r;
+                    box.margins = new List<Decimal>{ t, r, b, l };
+                } else {
+                    Integer idx = prop == 'margin-top'
+                        ? 0
+                        : prop == 'margin-right' ? 1 : prop == 'margin-bottom' ? 2 : 3;
+                    box.margins[idx] = lengths[0];
+                }
+            }
+        }
+        return box;
+    }
+
+    /** Space-separated CSS lengths in inches; null if any token is not an absolute length or 0. */
+    private static List<Decimal> parseCssLengthsInches(String val) {
+        if (String.isBlank(val)) {
             return null;
         }
-        Matcher sz = Pattern.compile('(?i)size\\s*:\\s*([^;\\}]+)').matcher(pageBlock.group(1));
-        if (!sz.find()) {
+        List<Decimal> out = new List<Decimal>();
+        Pattern lengthPattern = Pattern.compile('([0-9]*\\.?[0-9]+)(in|mm|cm|pt|px)?');
+        for (String token : val.trim().split('\\s+')) {
+            Matcher m = lengthPattern.matcher(token);
+            if (!m.matches()) {
+                return null;
+            }
+            Decimal v = Decimal.valueOf(m.group(1));
+            String unit = m.group(2);
+            if (unit == null) {
+                if (v != 0) {
+                    return null; // unitless non-zero length is invalid CSS
+                }
+            } else {
+                v = cssUnitToInches(v, unit);
+            }
+            out.add(v);
+        }
+        return out.isEmpty() || out.size() > 4 ? null : out;
+    }
+
+    private static Decimal cssUnitToInches(Decimal v, String unit) {
+        if (unit == 'mm') {
+            return v / 25.4;
+        } else if (unit == 'cm') {
+            return v / 2.54;
+        } else if (unit == 'pt') {
+            return v / 72;
+        } else if (unit == 'px') {
+            return v / 96;
+        }
+        return v;
+    }
+
+    /**
+     * Parses an `@page` `size` value into inches. Handles explicit two-value sizes
+     * with in/mm/cm/pt/px units and the Letter/A4/Legal keywords with an optional
+     * `landscape` modifier. Returns null when the value is not a usable size.
+     */
+    private static List<Decimal> parseCssSizeValue(String val) {
+        if (String.isBlank(val)) {
             return null;
         }
-        String val = sz.group(1).trim().toLowerCase();
+        val = val.trim().toLowerCase();
         Boolean landscape = val.contains('landscape');
         Decimal w = null;
         Decimal h = null;
@@ -367,7 +523,9 @@ public with sharing class DocGenHtmlRenderer {
         // what Word would render (VML width/height vs page width/height).
         Map<String, Decimal> wmPageDims = parsePageDimensions(documentXml);
         String watermarkPageBgCss = '';
-        String watermarkOverlayHtml = '';
+        // #36 — the overlay itself is built further down, once the header/footer
+        // reservation has settled the page margins it centres against.
+        String watermarkOverlaySrc = null;
         if (String.isNotBlank(overrideWatermarkCvId)) {
             // Admin upload has no VML — default to filling the page exactly.
             // sanitizeCssUrlToken strips quotes/parens/whitespace so a malformed
@@ -381,34 +539,7 @@ public with sharing class DocGenHtmlRenderer {
                 'background-position: center center; background-repeat: no-repeat; background-size: 100% 100%;';
             // Also emit the position:fixed overlay so the admin-uploaded watermark
             // actually scales (Flying Saucer ignores @page background-size).
-            if (
-                wmPageDims != null &&
-                wmPageDims.containsKey('pageWidth') &&
-                wmPageDims.containsKey('pageHeight') &&
-                wmPageDims.get('pageWidth') > 0 &&
-                wmPageDims.get('pageHeight') > 0
-            ) {
-                Decimal pgW = wmPageDims.get('pageWidth');
-                Decimal pgH = wmPageDims.get('pageHeight');
-                Decimal halfWIn = (pgW / 2).setScale(3);
-                Decimal halfHIn = (pgH / 2).setScale(3);
-                watermarkOverlayHtml =
-                    '<div class="docgen-watermark" style="position:fixed;top:50%;left:50%;' +
-                    'margin-left:-' +
-                    halfWIn +
-                    'in;margin-top:-' +
-                    halfHIn +
-                    'in;z-index:0;pointer-events:none;">' +
-                    '<img src="' +
-                    adminSrc +
-                    '" ' +
-                    'style="width:' +
-                    pgW +
-                    'in;height:' +
-                    pgH +
-                    'in;"/>' +
-                    '</div>';
-            }
+            watermarkOverlaySrc = adminSrc;
         }
         Map<String, String> bodyExtract = extractWatermarks(html, wmPageDims);
         html = bodyExtract.get('html');
@@ -416,8 +547,8 @@ public with sharing class DocGenHtmlRenderer {
             watermarkPageBgCss = bodyExtract.get('pageBgCss');
         }
         // Only fall through to VML overlay when admin override didn't already set one
-        if (String.isBlank(watermarkOverlayHtml) && String.isNotBlank(bodyExtract.get('watermarkOverlayHtml'))) {
-            watermarkOverlayHtml = bodyExtract.get('watermarkOverlayHtml');
+        if (String.isBlank(watermarkOverlaySrc) && String.isNotBlank(bodyExtract.get('watermarkSrc'))) {
+            watermarkOverlaySrc = bodyExtract.get('watermarkSrc');
         }
 
         // Process header/footer HTML for Flying Saucer running elements
@@ -454,8 +585,8 @@ public with sharing class DocGenHtmlRenderer {
                     content = footerFirstHtml;
                 }
                 Map<String, String> wExtract = extractWatermarks(content, wmPageDims);
-                if (String.isBlank(watermarkOverlayHtml) && String.isNotBlank(wExtract.get('watermarkOverlayHtml'))) {
-                    watermarkOverlayHtml = wExtract.get('watermarkOverlayHtml');
+                if (String.isBlank(watermarkOverlaySrc) && String.isNotBlank(wExtract.get('watermarkSrc'))) {
+                    watermarkOverlaySrc = wExtract.get('watermarkSrc');
                 }
                 String stripped = wExtract.get('html');
                 if (htmlVar == 'header') {
@@ -501,6 +632,29 @@ public with sharing class DocGenHtmlRenderer {
             footerFirstXml,
             hasTitlePage
         );
+        // #36 — overlay built here, after the reservation above may have grown the
+        // top/bottom margins, so it centres against the margins actually emitted.
+        String watermarkOverlayHtml = '';
+        if (
+            String.isNotBlank(watermarkOverlaySrc) &&
+            pageDims != null &&
+            pageDims.get('pageWidth') != null &&
+            pageDims.get('pageHeight') != null &&
+            pageDims.get('pageWidth') > 0 &&
+            pageDims.get('pageHeight') > 0
+        ) {
+            watermarkOverlayHtml = buildWatermarkOverlay(
+                watermarkOverlaySrc,
+                pageDims.get('pageWidth'),
+                pageDims.get('pageHeight'),
+                new List<Decimal>{
+                    pageDims.get('marginTop'),
+                    pageDims.get('marginRight'),
+                    pageDims.get('marginBottom'),
+                    pageDims.get('marginLeft')
+                }
+            );
+        }
         String cellPadding = resolveDefaultCellPadding();
         Boolean hasHeader = String.isNotBlank(headerHtml);
         Boolean hasFooter = String.isNotBlank(footerHtml);
@@ -5115,42 +5269,14 @@ public with sharing class DocGenHtmlRenderer {
                 sizeCss;
             result.put('pageBgCss', pageBgCss);
 
-            // Pre-v1.65 mechanism (restored): position:fixed wrapper centered via
-            // top:50%/left:50% with negative-margin offsets. <img> width/height ARE
-            // honored by Flying Saucer (unlike @page background-size), so this
-            // actually scales the image. Use page dimensions directly so the
-            // watermark always fills the full page — Word's "Auto" scale and
-            // user-resized scales both end up rendering to fit, which is what
-            // 99% of authors actually want.
-            if (
-                pageDims != null &&
-                pageDims.containsKey('pageWidth') &&
-                pageDims.containsKey('pageHeight') &&
-                pageDims.get('pageWidth') > 0 &&
-                pageDims.get('pageHeight') > 0
-            ) {
-                Decimal pgW = pageDims.get('pageWidth');
-                Decimal pgH = pageDims.get('pageHeight');
-                Decimal halfWIn = (pgW / 2).setScale(3);
-                Decimal halfHIn = (pgH / 2).setScale(3);
-                String overlayHtml =
-                    '<div class="docgen-watermark" style="position:fixed;top:50%;left:50%;' +
-                    'margin-left:-' +
-                    halfWIn +
-                    'in;margin-top:-' +
-                    halfHIn +
-                    'in;z-index:0;pointer-events:none;">' +
-                    '<img src="' +
-                    sanitizeCssUrlToken(firstSrc) +
-                    '" ' +
-                    'style="width:' +
-                    pgW +
-                    'in;height:' +
-                    pgH +
-                    'in;"/>' +
-                    '</div>';
-                result.put('watermarkOverlayHtml', overlayHtml);
-            }
+            // Pre-v1.65 mechanism (restored): a position:fixed full-page overlay,
+            // whose <img> width/height Flying Saucer does honour (unlike @page
+            // background-size). The watermark always fills the full page — Word's
+            // "Auto" scale and user-resized scales both end up rendering to fit,
+            // which is what 99% of authors actually want. #36: convertToHtml builds
+            // it with buildWatermarkOverlay once the page margins are final, so
+            // only the source is handed back here.
+            result.put('watermarkSrc', sanitizeCssUrlToken(firstSrc));
         }
         result.put('html', cleaned);
         return result;

@@ -12755,9 +12755,9 @@ global with sharing class DocGenService { // NOPMD AvoidGlobalModifier — globa
      * from "never touched" and must NOT override an author's @page — that would flip
      * every existing HTML template that declares its own page (the v1.90 fix for #60/#71).
      * Landscape / Legal / A4 can only have been chosen on purpose.
+     * Public so the watermark overlay (DocGenHtmlRenderer, #36) sizes by the same rule.
      */
-    @TestVisible
-    private static Boolean hasExplicitPageOverride() {
+    public static Boolean hasExplicitPageOverride() {
         String orient = DocGenHtmlRenderer.orientationOverride;
         String size = DocGenHtmlRenderer.pageSizeOverride;
         return 'Landscape'.equalsIgnoreCase(orient) || 'Legal'.equalsIgnoreCase(size) || 'A4'.equalsIgnoreCase(size);
