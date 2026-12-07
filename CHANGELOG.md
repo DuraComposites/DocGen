@@ -8,23 +8,24 @@ DocGen is Dura Composites' fork of Portwood, packaged as the managed package `Do
 
 Install in a sandbox: `https://test.salesforce.com/packaging/installPackage.apexp?p0=<Id>`. In production, replace `test` with `login`.
 
-### Unreleased: draft documents
+### DocGen 1.4.0: draft documents, copy recipients, signature email tokens
 
-Not yet built or released.
+Released 2026-12-03 · `04tQ500000DEiXxIAL` (build 1.4.0-2) · [install](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tQ500000DEiXxIAL) · [#28](https://github.com/DuraComposites/DocGen/pull/28), [#30](https://github.com/DuraComposites/DocGen/pull/30), [#31](https://github.com/DuraComposites/DocGen/pull/31), [#37](https://github.com/DuraComposites/DocGen/pull/37)
+
+**Upgrading:** from 1.3.0 this is a normal upgrade. An org that installed the 1.4.0-1 beta must uninstall it first, which deletes its DocGen data.
+
+#### Draft documents
 
 - **Draft documents ([#29](https://github.com/DuraComposites/DocGen/issues/29)).** When a template has **Offer Draft** ticked and makes a PDF, the runner asks **Draft (watermarked)** or **Final**, with no default. A draft prints the org's draft watermark (a Shared Asset chosen in **DocGen → Assets → Draft watermark**) on every page instead of the template's own, and is saved as `DRAFT - <title>`. Finals keep their normal name. **Generate Document** (Flow) has a new **Draft (watermarked)** input. Drafts never go into e-sign: the record-PDF picker hides them and the server refuses them. With no watermark set, a draft fails with a clear message rather than producing an unwatermarked PDF. PDF only; bulk, packets and very large background documents stay Final. Guide: [Generate a draft or a final PDF](UserGuide.md#draft-documents).
+- **The draft watermark is centred on the page and sized to it ([#36](https://github.com/DuraComposites/DocGen/issues/36)).** It used to land low and to the right, and could be cut off or dropped. The page size comes from the template's own `@page` unless the record chose Landscape, A4 or Legal. The same fix applies to template watermarks in HTML and Word templates. Limits: [page layout](UserGuide.md#page-layout).
 
-### Unreleased: copy recipients
-
-Not yet built or released. Needs the signature email tokens below.
+#### Copy recipients
 
 - **Copy recipients on signature requests ([#25](https://github.com/DuraComposites/DocGen/issues/25)).** Each recipient Signs or is a Copy, for information only: a copy never signs, declines or fills inputs, gets no reminders, takes no turn in sequential signing and never holds up completion. Per copy, **Send now** (the request email with a view-only link; the page opens read-only with a "copy for your information" banner) or **Send when complete** (nothing until everyone has signed). Every copy gets the Completion Confirmation with the signed PDF; copies sent now also get the revoked email. New fields `DocGen_Signer__c.Recipient_Type__c` and `Copy_When__c`, `DocGenSigner.recipientType` and `copyWhen` for Flow, a Signs / Copy choice on the send screen, and copies listed apart on the Signature Status card.
 - **Role is a list on the send screen** when the template has role tags: only the template's roles, each to one signer, and Generate waits until every role has a signer (before, a mistyped role left that person nowhere to sign, or handed the role's spots to the first signer). Without role tags it stays a free-text label, blank meaning Signer. A copy has no role.
 - **Email flags `IsSigner` and `IsCopy`** for `{#if}` sections in the request, reminder (`IsSigner` only), revoked and completion emails.
 
-### Unreleased: signature email tokens
-
-Not yet built or released.
+#### Signature email tokens
 
 - **`{ExpirationDate}` and `{ExpirationDateTime}`** in the request and reminder emails: the day (and time) the signing link stops working, in the org's time zone. `{ExpirationHours}` still works.
 - **Conditional sections** in email templates: `{#if Flag}…{/if}` and `{#if !Flag}…{/if}` in the subject, HTML and plain text. Flags `RequiresVerification` and `HasMessage`. The editor lists them and previews each branch.
