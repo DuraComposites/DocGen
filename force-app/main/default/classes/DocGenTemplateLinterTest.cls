@@ -1,3 +1,4 @@
+// Modified by Dura Composites Ltd.
 /**
  * Coverage for DocGenTemplateLinter — the upload-time fidelity report (issue #272).
  *
@@ -538,5 +539,100 @@ private class DocGenTemplateLinterTest {
         Test.stopTest();
 
         System.assert((Integer) res.get('warningCount') > 0, 'Hand-authored HTML must still get the fidelity report.');
+    }
+
+    // -----------------------------------------------------------------------
+    // #42 — page-break-inside: avoid on table rows loses rows in the
+    // accessible PDF engine. The check must fire on every way a row gets the
+    // rule, stay quiet on the safe forms, and run on files of any size.
+    // -----------------------------------------------------------------------
+
+    private static String rowPage(String css, String rowAttrs) {
+        return '<html><head><style>' +
+            css +
+            '</style></head><body><table class="items"><tr' +
+            rowAttrs +
+            '><td>{Name}</td></tr></table></body></html>';
+    }
+
+    @isTest
+    static void rowKeepTogetherFlaggedOnTrSelector() {
+        List<DocGenAiHtmlValidator.Finding> findings = DocGenTemplateLinter.lint(
+            rowPage('.items tr { page-break-inside: avoid; }', ''),
+            accountTemplate('Name')
+        );
+        DocGenAiHtmlValidator.Finding f = findRule(findings, 'Table rows kept together');
+        System.assertNotEquals(null, f, 'A tr selector with page-break-inside: avoid must be reported.');
+        System.assertEquals(1, f.occurrences);
+        System.assert(f.detail.contains('.items tr'), 'The detail names the offending selector: ' + f.detail);
+        System.assertEquals('Table rows kept together', findings[0].rule, 'It is reported first.');
+    }
+
+    @isTest
+    static void rowKeepTogetherFlaggedOnRowClassAndInlineStyle() {
+        List<DocGenAiHtmlValidator.Finding> byClass = DocGenTemplateLinter.lint(
+            rowPage('.li-row{page-break-inside:avoid}', ' class="li-row"'),
+            accountTemplate('Name')
+        );
+        System.assertNotEquals(null, findRule(byClass, 'Table rows kept together'), 'A class carried by <tr>.');
+
+        List<DocGenAiHtmlValidator.Finding> inline = DocGenTemplateLinter.lint(
+            rowPage('td{padding:4pt}', ' style="page-break-inside: avoid"'),
+            accountTemplate('Name')
+        );
+        System.assertNotEquals(null, findRule(inline, 'Table rows kept together'), 'An inline row style.');
+    }
+
+    @isTest
+    static void rowKeepTogetherQuietOnSafeForms() {
+        Map<String, String> safe = new Map<String, String>{
+            'class on a div only' => '<html><head><style>.keep{page-break-inside:avoid}</style></head><body>' +
+            '<div class="keep">x</div><table><tr><td>{Name}</td></tr></table></body></html>',
+            'paragraphs' => rowPage('p { page-break-inside: avoid; }', ''),
+            'cells' => rowPage('td { page-break-inside: avoid; }', ''),
+            'css3 spelling' => rowPage('tr { break-inside: avoid; }', ''),
+            'paginated table' => rowPage(
+                'table { -fs-table-paginate: paginate; } tr { page-break-inside: avoid; }',
+                ''
+            ),
+            'commented out' => rowPage('/* tr { page-break-inside: avoid; } */ td{padding:4pt}', ''),
+            'tr-like class name' => rowPage('.track { page-break-inside: avoid; }', ''),
+            'thead' => rowPage('thead { page-break-inside: avoid; }', '')
+        };
+        for (String k : safe.keySet()) {
+            System.assertEquals(
+                null,
+                findRule(DocGenTemplateLinter.lint(safe.get(k), accountTemplate('Name')), 'Table rows kept together'),
+                'Must stay quiet: ' + k
+            );
+        }
+    }
+
+    @isTest
+    static void rowKeepTogetherCheckedOnLargeFiles() {
+        // Real templates are far over the detailed-scan limit; this check must
+        // still run on them.
+        String filler = '<p>' + 'x'.repeat(200) + '</p>';
+        String html = rowPage('@media print { .items tr { page-break-inside: avoid; } }', '')
+            .replace('<body>', '<body>' + filler.repeat(80));
+        System.assert(html.length() > 10000, 'Test input must exceed the detailed-scan limit.');
+        List<DocGenAiHtmlValidator.Finding> findings = DocGenTemplateLinter.lint(html, accountTemplate('Name'));
+        System.assertNotEquals(
+            null,
+            findRule(findings, 'Table rows kept together'),
+            'The row check runs even when the detailed scan is skipped.'
+        );
+    }
+
+    @isTest
+    static void selectsRowMatchesOnlyTheLastCompound() {
+        Set<String> rowClasses = new Set<String>{ 'line' };
+        System.assert(DocGenTemplateLinter.selectsRow('tr', rowClasses));
+        System.assert(DocGenTemplateLinter.selectsRow('table > tr.odd', rowClasses));
+        System.assert(DocGenTemplateLinter.selectsRow('.items tr:first-child', rowClasses));
+        System.assert(DocGenTemplateLinter.selectsRow('.x .line', rowClasses));
+        System.assert(!DocGenTemplateLinter.selectsRow('tr td', rowClasses));
+        System.assert(!DocGenTemplateLinter.selectsRow('.other', rowClasses));
+        System.assert(!DocGenTemplateLinter.selectsRow('', rowClasses));
     }
 }
