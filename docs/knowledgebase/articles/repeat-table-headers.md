@@ -48,15 +48,14 @@ Use a real `<thead>` for labels and `<tbody>` for the repeated row. Keep both lo
 .directory thead {
     display: table-header-group;
 }
-.directory tr {
-    page-break-inside: avoid;
-}
 .directory th,
 .directory td {
     border: 0.5px solid #808080;
     padding: 5px 6px;
 }
 ```
+
+**Don't put `page-break-inside: avoid` on table rows.** With Salesforce's accessible PDF release update switched on, the PDF engine leaves out a row styled that way when the row would start a new page, and nothing on the page shows it is missing. The rule is safe on paragraphs and blocks, and on a table that also has `-fs-table-paginate: paginate`. DocGen warns about it when you save the template.
 
 The semantic header is the right starting point. In the 3.60.0 test, this baseline printed the labels on page one but did not repeat them on pages two through four.
 

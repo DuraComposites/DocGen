@@ -1,3 +1,4 @@
+// Modified by Dura Composites Ltd.
 /**
  * Upload-time fidelity report for HTML/Canvas templates (issue #272).
  *
@@ -73,6 +74,9 @@ public with sharing class DocGenTemplateLinter {
         if (String.isBlank(html)) {
             return findings;
         }
+        // Runs on every size: it is plain string scanning, and the problem it finds
+        // loses content, so it must not be skipped with the detailed scan.
+        runRowKeepTogetherCheck(html, findings);
         if (html.length() > MAX_REGEX_LINT_CHARS) {
             runPageSetupConflictCheck(html, tmpl, findings);
             findings.add(
@@ -316,6 +320,180 @@ public with sharing class DocGenTemplateLinter {
         } catch (Exception e) {
             String noop = e.getMessage(); // NOPMD — advisory
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // 3b. Table rows kept together (#42). Salesforce's accessible (tagged) PDF
+    //     engine drops a <tr> styled page-break-inside: avoid when that row
+    //     would start a new page. Nothing on the page shows it is missing, and
+    //     totals printed below still include it. Measured: 80 rows -> rows 40
+    //     and 80 lost; the CSS 3 spelling break-inside: avoid, the same rule on
+    //     td/p/li/div, and tables with -fs-table-paginate: paginate lose nothing.
+    //
+    //     Plain string scanning, no regex, so it is safe on any file size.
+    // -----------------------------------------------------------------------
+
+    @TestVisible
+    private static void runRowKeepTogetherCheck(String html, List<DocGenAiHtmlValidator.Finding> findings) {
+        try {
+            String lower = html.toLowerCase();
+            if (lower.contains('-fs-table-paginate')) {
+                return; // a paginated table keeps every row on the new engine
+            }
+
+            // Inline row styles, and the classes rows carry (for class selectors).
+            Set<String> rowClasses = new Set<String>();
+            Integer count = 0;
+            String example = null;
+            Integer pos = lower.indexOf('<tr');
+            while (pos >= 0) {
+                Integer tagEnd = lower.indexOf('>', pos);
+                if (tagEnd < 0) {
+                    break;
+                }
+                String next = lower.substring(pos + 3, pos + 4);
+                if (next == '>' || next.isWhitespace()) {
+                    String tag = lower.substring(pos, tagEnd);
+                    if (declaresRowAvoid(attributeValue(tag, 'style'))) {
+                        count++;
+                        if (example == null) {
+                            example = '<tr style="...">';
+                        }
+                    }
+                    String cls = attributeValue(tag, 'class');
+                    if (cls != null) {
+                        for (String c : cls.split(' ')) {
+                            if (String.isNotBlank(c)) {
+                                rowClasses.add(c.trim());
+                            }
+                        }
+                    }
+                }
+                pos = lower.indexOf('<tr', tagEnd);
+            }
+
+            // Stylesheet rules whose selector ends on a row.
+            Integer styleStart = lower.indexOf('<style');
+            while (styleStart >= 0) {
+                Integer open = lower.indexOf('>', styleStart);
+                Integer close = open < 0 ? -1 : lower.indexOf('</style', open);
+                if (close < 0) {
+                    break;
+                }
+                for (String chunk : stripCssComments(lower.substring(open + 1, close)).split('\\}')) {
+                    Integer brace = chunk.lastIndexOf('{');
+                    if (brace < 0 || !declaresRowAvoid(chunk.substring(brace + 1))) {
+                        continue;
+                    }
+                    String selectors = chunk.substring(0, brace);
+                    // Drop an enclosing at-rule prefix ("@media print { .x tr").
+                    Integer prev = Math.max(selectors.lastIndexOf('{'), selectors.lastIndexOf(';'));
+                    if (prev >= 0) {
+                        selectors = selectors.substring(prev + 1);
+                    }
+                    for (String sel : selectors.split(',')) {
+                        if (selectsRow(sel.trim(), rowClasses)) {
+                            count++;
+                            if (example == null) {
+                                example = sel.trim();
+                            }
+                            break;
+                        }
+                    }
+                }
+                styleStart = lower.indexOf('<style', close);
+            }
+
+            if (count > 0) {
+                findings.add(
+                    new DocGenAiHtmlValidator.Finding(
+                        'warning',
+                        'Table rows kept together',
+                        count,
+                        'page-break-inside: avoid on a table row (' +
+                            example +
+                            ') makes Salesforce\'s accessible PDF engine leave out the row that would start a new ' +
+                            'page, with nothing to show it is missing. Remove it from rows (keeping it on a div or ' +
+                            'paragraph is fine), or add -fs-table-paginate: paginate to the table.'
+                    )
+                );
+            }
+        } catch (Exception e) {
+            String noop = e.getMessage(); // NOPMD — advisory
+        }
+    }
+
+    /** True when a declaration block (or style attribute) says page-break-inside: avoid. */
+    private static Boolean declaresRowAvoid(String declarations) {
+        return declarations != null && declarations.deleteWhitespace().contains('page-break-inside:avoid');
+    }
+
+    /** True when a selector's last compound targets a row: tr, tr.x, or a class rows carry. */
+    @TestVisible
+    private static Boolean selectsRow(String selector, Set<String> rowClasses) {
+        if (String.isBlank(selector)) {
+            return false;
+        }
+        String last = selector.replace('>', ' ').replace('+', ' ').replace('~', ' ').trim();
+        if (last.contains(' ')) {
+            last = last.substringAfterLast(' ');
+        }
+        last = last.substringBefore(':').substringBefore('[');
+        if (last == 'tr' || last.startsWith('tr.') || last.startsWith('tr#')) {
+            return true;
+        }
+        if (last.startsWith('.')) {
+            for (String c : last.substring(1).split('\\.')) {
+                if (rowClasses.contains(c)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** The value of an attribute in a lower-cased start tag, or null. */
+    private static String attributeValue(String tag, String name) {
+        Integer i = tag.indexOf(name);
+        while (i > 0) {
+            Boolean wordStart = tag.substring(i - 1, i).isWhitespace();
+            Integer j = i + name.length();
+            while (j < tag.length() && tag.substring(j, j + 1).isWhitespace()) {
+                j++;
+            }
+            if (wordStart && j < tag.length() && tag.substring(j, j + 1) == '=') {
+                j++;
+                while (j < tag.length() && tag.substring(j, j + 1).isWhitespace()) {
+                    j++;
+                }
+                if (j >= tag.length()) {
+                    return null;
+                }
+                String q = tag.substring(j, j + 1);
+                if (q == '"' || q == '\'') {
+                    Integer stopAt = tag.indexOf(q, j + 1);
+                    return stopAt < 0 ? tag.substring(j + 1) : tag.substring(j + 1, stopAt);
+                }
+                Integer stopAt = j;
+                while (stopAt < tag.length() && !tag.substring(stopAt, stopAt + 1).isWhitespace()) {
+                    stopAt++;
+                }
+                return tag.substring(j, stopAt);
+            }
+            i = tag.indexOf(name, i + 1);
+        }
+        return null;
+    }
+
+    /** Removes CSS comments. */
+    private static String stripCssComments(String css) {
+        Integer start = css.indexOf('/*');
+        while (start >= 0) {
+            Integer stopAt = css.indexOf('*/', start + 2);
+            css = stopAt < 0 ? css.substring(0, start) : css.substring(0, start) + css.substring(stopAt + 2);
+            start = css.indexOf('/*');
+        }
+        return css;
     }
 
     // -----------------------------------------------------------------------
