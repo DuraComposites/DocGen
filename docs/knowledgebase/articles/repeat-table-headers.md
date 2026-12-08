@@ -75,6 +75,8 @@ With that rule, the downloadable lab printed all 90 rows across four pages, repe
 
 DocGen does not apply this rule to every template. Earlier layouts suffered mis-pagination with running page headers/footers and large bordered tables. Treat it as a template-specific choice: test long cells, wrapping rows, running headers, different page sizes, and the actual single, bulk, or giant-query entry point. A row taller than a page cannot be kept together simply by asking CSS to avoid a break.
 
+**Salesforce's accessible PDF engine does not repeat headers.** With Salesforce's accessible PDF release update switched on, the header prints on page one only, whatever CSS the table uses, including `-fs-table-paginate: paginate`. The same goes for Word headers marked with `{RepeatHeader}` and for giant-query tables. Keep the rule anyway: it repeats headers on the current engine, and on the accessible engine it does no harm and every row still prints. Once Salesforce enforces the release update, long tables will show their column labels on the first page only.
+
 #### Try the exact lab
 
 Use the [HTML body](https://github.com/DuraComposites/DocGen/blob/main/docs/knowledgebase/examples/repeating-header-lab.html) and [Footer HTML](https://github.com/DuraComposites/DocGen/blob/main/docs/knowledgebase/examples/two-line-footer.html). The lab uses prepared `Name` and `Contacts.records` data; it does not require 90 real Contacts in your org. For normal Account queries, select the Contact fields and use the matching relationship alias.
