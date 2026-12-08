@@ -2,9 +2,9 @@
     "schemaVersion": 1,
     "product": {
         "name": "DocGen",
-        "version": "1.4.0",
-        "packageId": "04tQ500000DEiXxIAL",
-        "packageAlias": "DocGen@1.4.0-2"
+        "version": "1.5.0",
+        "packageId": "04tQ500000DSNevIAH",
+        "packageAlias": "DocGen@1.5.0-2"
     },
     "home": {
         "image": "docs/images/userguide/v3.60/first-document-result.png",

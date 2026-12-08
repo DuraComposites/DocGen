@@ -8,6 +8,17 @@ DocGen is Dura Composites' fork of Portwood, packaged as the managed package `Do
 
 Install in a sandbox: `https://test.salesforce.com/packaging/installPackage.apexp?p0=<Id>`. In production, replace `test` with `login`.
 
+### DocGen 1.5.0: tables safe on the accessible PDF engine, loop-template expiry and reminders
+
+Released 2026-12-08 · `04tQ500000DSNevIAH` (build 1.5.0-2) · [install](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tQ500000DSNevIAH) · [#43](https://github.com/DuraComposites/DocGen/pull/43), [#41](https://github.com/DuraComposites/DocGen/pull/41), [#45](https://github.com/DuraComposites/DocGen/pull/45)
+
+**Upgrading:** from 1.4.0 this is a normal upgrade. An org that installed a 1.5.0 beta must uninstall it first, which deletes its DocGen data.
+
+- **Table rows are no longer kept together across page breaks ([#42](https://github.com/DuraComposites/DocGen/issues/42)).** With Salesforce's release update "Render Visualforce Pages as Accessible (Tagged) PDFs" on (it must be completed by 1 Jan 2027), a table row styled `page-break-inside: avoid` is left out of the PDF when it would start a new page, while totals still count it. DocGen no longer generates that rule for Word templates rendered to PDF, the designer's table and the authoring kit's starter HTML. A tall row can now split across a page break.
+- **Saving an HTML template warns when its own CSS keeps table rows together** ("Table rows kept together"), so templates written by hand can be fixed before the update is enforced. Tables with `-fs-table-paginate` are not affected, and are not flagged.
+- **Repeating table headers ([#45](https://github.com/DuraComposites/DocGen/pull/45)):** the guide now says that Salesforce's accessible PDF engine does not repeat a table's header row on each page, whatever the CSS. Guide: [Repeat table headers](UserGuide.md#repeat-table-headers).
+- **Templates that sign through a `{#Signatures}` loop block keep the expiry and reminders chosen at send ([#40](https://github.com/DuraComposites/DocGen/issues/40)),** then the template's defaults, then the org's. They used to get the org's default expiry and reminder schedule whatever was chosen.
+
 ### DocGen 1.4.0: draft documents, copy recipients, signature email tokens
 
 Released 2026-12-03 · `04tQ500000DEiXxIAL` (build 1.4.0-2) · [install](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tQ500000DEiXxIAL) · [#28](https://github.com/DuraComposites/DocGen/pull/28), [#30](https://github.com/DuraComposites/DocGen/pull/30), [#31](https://github.com/DuraComposites/DocGen/pull/31), [#37](https://github.com/DuraComposites/DocGen/pull/37)
