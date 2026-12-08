@@ -1125,7 +1125,7 @@ public with sharing class DocGenSignatureSenderController {
         );
     }
 
-    /** 11-arg canonical — #195/expirationDays: see createGuidedPdfSignatureRequest. */
+    /** 11-arg overload — #195/expirationDays: see createGuidedPdfSignatureRequest. */
     public static List<SignerResult> createTemplateSnapshotRequest(
         Id templateId,
         String relatedRecordId,
@@ -1139,6 +1139,39 @@ public with sharing class DocGenSignatureSenderController {
         Boolean sendEmails,
         Integer expirationDays
     ) {
+        GuidedPdfSendOptions options = new GuidedPdfSendOptions();
+        options.templateId = templateId;
+        options.relatedRecordId = relatedRecordId;
+        options.signersJson = signersJson;
+        options.signingOrder = signingOrder;
+        options.documentTitleFormat = documentTitleFormat;
+        options.emailMessage = emailMessage;
+        options.emailSubject = emailSubject;
+        options.requireVerification = requireVerification;
+        options.prefillSignerEmail = prefillSignerEmail;
+        options.sendEmails = sendEmails;
+        options.expirationDays = expirationDays;
+        return createTemplateSnapshotRequest(options);
+    }
+
+    /**
+     * Canonical snapshot send. Dura (#40): takes the whole send options, so the link expiry and
+     * reminders follow the same rule as the guided path (DocGenSignatureReminderRules.applyAtSend:
+     * the send's choice, then the template's defaults, then the org). Before, this path stamped
+     * the org default expiry and no reminder rule, whatever the sender or template chose.
+     */
+    @TestVisible
+    private static List<SignerResult> createTemplateSnapshotRequest(GuidedPdfSendOptions options) {
+        Id templateId = options.templateId;
+        String relatedRecordId = options.relatedRecordId;
+        String signersJson = options.signersJson;
+        String signingOrder = options.signingOrder;
+        String documentTitleFormat = options.documentTitleFormat;
+        String emailMessage = options.emailMessage;
+        String emailSubject = options.emailSubject;
+        Boolean requireVerification = options.requireVerification;
+        Boolean prefillSignerEmail = options.prefillSignerEmail;
+        Boolean sendEmails = options.sendEmails;
         if (templateId == null) {
             throw new AuraHandledException('A template Id is required.');
         }
@@ -1245,20 +1278,18 @@ public with sharing class DocGenSignatureSenderController {
         if (String.isNotBlank(documentTitleFormat)) {
             req.Document_Title_Format__c = documentTitleFormat;
         }
-        req.Expires_At__c = DocGenSignatureExpiry.computeExpiry(expirationDays);
-        DocGenFlsGuard.assertCreateable(
-            req,
-            new Set<String>{
-                'Template__c',
-                'Render_Data_Snapshot__c',
-                'Source_Document_Id__c',
-                'Related_Record_Id__c',
-                'Status__c',
-                'Signing_Order__c',
-                'Document_Title_Format__c',
-                'Expires_At__c'
-            }
-        );
+        Set<String> reqFields = new Set<String>{
+            'Template__c',
+            'Render_Data_Snapshot__c',
+            'Source_Document_Id__c',
+            'Related_Record_Id__c',
+            'Status__c',
+            'Signing_Order__c',
+            'Document_Title_Format__c'
+        };
+        // Dura (#40): expiry and reminders from the send, then the template, then the org.
+        reqFields.addAll(DocGenSignatureReminderRules.applyAtSend(req, options));
+        DocGenFlsGuard.assertCreateable(req, reqFields);
         /* code-analyzer-suppress ApexFlsViolation, DatabaseOperationsMustUseWithSharing */
         Database.insert(req, AccessLevel.SYSTEM_MODE);
 
@@ -1748,19 +1779,9 @@ public with sharing class DocGenSignatureSenderController {
                         'documents. Add {@Signature_...} tags to the template to attach documents.'
                     );
                 }
-                return createTemplateSnapshotRequest(
-                    templateId,
-                    relatedRecordId,
-                    signersJson,
-                    signingOrder,
-                    documentTitleFormat,
-                    emailMessage,
-                    emailSubject,
-                    requireVerification,
-                    prefillSignerEmail,
-                    sendEmails,
-                    expirationDays
-                );
+                // Dura (#40): the whole options, so the send's expiry and reminders survive.
+                options.documentTitleFormat = documentTitleFormat; // the template's pattern, if inherited above
+                return createTemplateSnapshotRequest(options);
             }
         }
 

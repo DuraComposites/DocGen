@@ -662,6 +662,145 @@ private class DocGenSignaturePdfTests {
         );
     }
 
+    // -------------------------------------------------------------------------
+    // Dura (#40): a {#Signatures}-loop template keeps the send's expiry and reminder
+    // choices, then the template's defaults, then the org's, as the guided path does.
+    // -------------------------------------------------------------------------
+
+    private static Id loopTemplate(Decimal expiryDays, Decimal everyDays, Decimal forDays) {
+        Id templateId = createHtmlSignatureTemplate(
+            '<html><body><h1>{Name}</h1>{#Signatures}<div>{Name} {Date}</div>{/Signatures}</body></html>'
+        );
+        update new DocGen_Template__c(
+            Id = templateId,
+            Signature_Expiry_Days__c = expiryDays,
+            Signature_Reminder_Every_Days__c = everyDays,
+            Signature_Reminder_For_Days__c = forDays
+        );
+        return templateId;
+    }
+
+    private static DocGenSignatureSenderController.GuidedPdfSendOptions loopSend(Id templateId, Id recordId) {
+        DocGenSignatureSenderController.GuidedPdfSendOptions o = new DocGenSignatureSenderController.GuidedPdfSendOptions();
+        o.templateId = templateId;
+        o.relatedRecordId = recordId;
+        o.signersJson = JSON.serialize(
+            new List<Map<String, Object>>{
+                new Map<String, Object>{
+                    'signerName' => 'Loop Signer',
+                    'signerEmail' => 'loop@test.com',
+                    'roleName' => 'Signer'
+                }
+            }
+        );
+        o.signingOrder = 'Parallel';
+        o.sendEmails = false;
+        return o;
+    }
+
+    private static DocGen_Signature_Request__c loopRequest(Id templateId) {
+        return [
+            SELECT Render_Data_Snapshot__c, Expires_At__c, Reminder_Every_Days__c, Reminders_Until__c
+            FROM DocGen_Signature_Request__c
+            WHERE Template__c = :templateId
+            ORDER BY CreatedDate DESC
+            LIMIT 1
+        ];
+    }
+
+    private static void orgExpiryDays(Integer days) {
+        DocGen_Settings__c settings = DocGen_Settings__c.getOrgDefaults();
+        settings.Signature_Expiration_Days__c = days;
+        upsert settings;
+    }
+
+    @isTest
+    static void testLoopTemplate_keepsTheSendersExpiryAndReminders() {
+        orgExpiryDays(7);
+        Account acc = new Account(Name = 'Loop Choice Co');
+        insert acc;
+        Id templateId = loopTemplate(30, 2, null);
+        DocGenSignatureSenderController.GuidedPdfSendOptions o = loopSend(templateId, acc.Id);
+        o.expiresOn = Date.today().addDays(10);
+        o.reminderMode = 'EVERY';
+        o.reminderEveryDays = 3;
+        o.remindersUntil = Date.today().addDays(9);
+
+        Test.startTest();
+        DocGenSignatureSenderController.sendGuidedPdfRequest(o);
+        Test.stopTest();
+
+        DocGen_Signature_Request__c req = loopRequest(templateId);
+        System.assert(String.isNotBlank(req.Render_Data_Snapshot__c), 'Still the snapshot strategy');
+        System.assertEquals(
+            Datetime.newInstance(Date.today().addDays(10), Time.newInstance(23, 59, 59, 0)),
+            req.Expires_At__c,
+            'The date chosen at send wins over the template and the org, and ends that day'
+        );
+        System.assertEquals(3, req.Reminder_Every_Days__c, 'The interval chosen at send wins over the template');
+        System.assertEquals(
+            Datetime.newInstance(Date.today().addDays(9), Time.newInstance(23, 59, 59, 0)),
+            req.Reminders_Until__c,
+            'The end date chosen at send is kept'
+        );
+    }
+
+    @isTest
+    static void testLoopTemplate_usesTheTemplateDefaultsOverTheOrg() {
+        orgExpiryDays(7);
+        Account acc = new Account(Name = 'Loop Default Co');
+        insert acc;
+        Id templateId = loopTemplate(30, 2, null);
+
+        Test.startTest();
+        Datetime before = System.now();
+        DocGenSignatureSenderController.sendGuidedPdfRequest(loopSend(templateId, acc.Id));
+        Test.stopTest();
+
+        DocGen_Signature_Request__c req = loopRequest(templateId);
+        Long days = Math.roundToLong((req.Expires_At__c.getTime() - before.getTime()) / (1000.0 * 60 * 60 * 24));
+        System.assertEquals(30, days, 'The template\'s 30 days, not the org\'s 7');
+        System.assertEquals(2, req.Reminder_Every_Days__c, 'The template\'s every 2 days, not the org schedule');
+        System.assertEquals(null, req.Reminders_Until__c, 'No end date: reminders run until the link expires');
+    }
+
+    @isTest
+    static void testLoopTemplate_noRemindersChosenAtSendMeansNone() {
+        Account acc = new Account(Name = 'Loop None Co');
+        insert acc;
+        Id templateId = loopTemplate(30, 2, null);
+        DocGenSignatureSenderController.GuidedPdfSendOptions o = loopSend(templateId, acc.Id);
+        o.reminderMode = 'NONE';
+
+        Test.startTest();
+        DocGenSignatureSenderController.sendGuidedPdfRequest(o);
+        Test.stopTest();
+
+        System.assertEquals(
+            0,
+            loopRequest(templateId).Reminder_Every_Days__c,
+            'No reminders chosen at send overrides the template rule'
+        );
+    }
+
+    @isTest
+    static void testLoopTemplate_withoutDefaultsFallsBackToTheOrg() {
+        orgExpiryDays(7);
+        Account acc = new Account(Name = 'Loop Org Co');
+        insert acc;
+        Id templateId = loopTemplate(null, null, null);
+
+        Test.startTest();
+        Datetime before = System.now();
+        DocGenSignatureSenderController.sendGuidedPdfRequest(loopSend(templateId, acc.Id));
+        Test.stopTest();
+
+        DocGen_Signature_Request__c req = loopRequest(templateId);
+        Long days = Math.roundToLong((req.Expires_At__c.getTime() - before.getTime()) / (1000.0 * 60 * 60 * 24));
+        System.assertEquals(7, days, 'No template expiry: the org default');
+        System.assertEquals(null, req.Reminder_Every_Days__c, 'No template rule: the org reminder schedule applies');
+    }
+
     @isTest
     static void testGuidedEntry_tagTemplate_staysGuidedAndKeepsInline() {
         // A {@Signature_*} template stays on the guided sentinel path and carries the
