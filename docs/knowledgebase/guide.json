@@ -1526,6 +1526,7 @@
             "sources": [
                 "force-app/main/default/classes/DocGenHtmlRenderer.cls",
                 "force-app/main/default/classes/DocGenService.cls",
+                "force-app/main/default/classes/DocGenTemplateLinter.cls",
                 "docs/knowledgebase/examples/repeating-header-lab.html"
             ],
             "related": ["running-headers-footers", "tag-loops", "engine-tuning"],

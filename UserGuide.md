@@ -5065,15 +5065,14 @@ Use a real `<thead>` for labels and `<tbody>` for the repeated row. Keep both lo
 .directory thead {
     display: table-header-group;
 }
-.directory tr {
-    page-break-inside: avoid;
-}
 .directory th,
 .directory td {
     border: 0.5px solid #808080;
     padding: 5px 6px;
 }
 ```
+
+**Don't put `page-break-inside: avoid` on table rows.** With Salesforce's accessible PDF release update switched on, the PDF engine leaves out a row styled that way when the row would start a new page, and nothing on the page shows it is missing. The rule is safe on paragraphs and blocks, and on a table that also has `-fs-table-paginate: paginate`. DocGen warns about it when you save the template.
 
 The semantic header is the right starting point. In the 3.60.0 test, this baseline printed the labels on page one but did not repeat them on pages two through four.
 
@@ -5092,6 +5091,8 @@ With that rule, the downloadable lab printed all 90 rows across four pages, repe
 ![Page two of the real 90-row lab shows repeated column labels and a two-line Page 2 of 4 footer](docs/images/userguide/v3.60/repeating-header-result.png)
 
 DocGen does not apply this rule to every template. Earlier layouts suffered mis-pagination with running page headers/footers and large bordered tables. Treat it as a template-specific choice: test long cells, wrapping rows, running headers, different page sizes, and the actual single, bulk, or giant-query entry point. A row taller than a page cannot be kept together simply by asking CSS to avoid a break.
+
+**Salesforce's accessible PDF engine does not repeat headers.** With Salesforce's accessible PDF release update switched on, the header prints on page one only, whatever CSS the table uses, including `-fs-table-paginate: paginate`. The same goes for Word headers marked with `{RepeatHeader}` and for giant-query tables. Keep the rule anyway: it repeats headers on the current engine, and on the accessible engine it does no harm and every row still prints. Once Salesforce enforces the release update, long tables will show their column labels on the first page only.
 
 #### Try the exact lab
 

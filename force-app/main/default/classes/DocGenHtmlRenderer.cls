@@ -16,7 +16,9 @@ public with sharing class DocGenHtmlRenderer {
         'h6 { font-size: 10pt; font-weight: bold; margin: 0 0 4pt 0; }' +
         'h1, h2, h3, h4, h5, h6 { page-break-after: avoid; }' +
         'table { border-collapse: collapse; width: 100%; page-break-inside: auto; }' +
-        'tr { page-break-inside: avoid; page-break-after: auto; }' +
+        // #42 — no page-break-inside: avoid on rows. Salesforce's accessible (tagged)
+        // PDF engine drops a row styled that way when it would start a new page.
+        'tr { page-break-after: auto; }' +
         // Tight defaults: Word always emits explicit <w:spacing>/<w:tcMar> when authors
         // want padding, so a non-zero default ends up "flabby" (extra space the author
         // never asked for). Keep horizontal cell padding because Word's tcMar defaults
@@ -788,7 +790,8 @@ public with sharing class DocGenHtmlRenderer {
             // with 0.5" margins). Word silently shrink-to-fits; without this clamp the
             // overflow gets clipped by Flying Saucer at the page edge.
             'table { border-collapse: collapse; width: 100%; page-break-inside: auto; }' +
-            'tr { page-break-inside: avoid; page-break-after: auto; }' +
+            // #42 — see HTML_PREFIX: no page-break-inside: avoid on rows.
+            'tr { page-break-after: auto; }' +
             // box-sizing: border-box matches Word's <w:tcW> semantics — the declared cell
             // width is the OUTER width (including tcMar padding). Without this the default
             // content-box adds padding on top of width, so each cell renders ~10.8pt wider
@@ -1135,7 +1138,8 @@ public with sharing class DocGenHtmlRenderer {
         css += 'h6 { font-size: 10pt; font-weight: bold; margin: 0 0 4pt 0; }';
         css += 'h1, h2, h3, h4, h5, h6 { page-break-after: avoid; }';
         css += 'table { border-collapse: collapse; width: 100%; page-break-inside: auto; }';
-        css += 'tr { page-break-inside: avoid; page-break-after: auto; }';
+        // #42 — see HTML_PREFIX: no page-break-inside: avoid on rows.
+        css += 'tr { page-break-after: auto; }';
         // #245 — see the static prefix: break unbreakable tokens rather than
         // letting them overflow the cell under table-layout: fixed.
         css += 'td, th { padding: 4pt; vertical-align: top; word-wrap: break-word; overflow-wrap: break-word; }';

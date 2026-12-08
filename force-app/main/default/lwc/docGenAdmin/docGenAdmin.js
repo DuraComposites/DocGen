@@ -15729,7 +15729,7 @@ export default class DocGenAdmin extends NavigationMixin(LightningElement) {
         }
         let body = '';
         for (let r = 0; r < nRows; r++) {
-            body += '<tr style="page-break-inside: avoid">';
+            body += '<tr>';
             for (let c = 0; c < nCols; c++) {
                 body += '<td style="' + tdStyle + '">&nbsp;</td>';
             }
@@ -15771,14 +15771,14 @@ export default class DocGenAdmin extends NavigationMixin(LightningElement) {
             th +
             '">Column 3</th>' +
             '</tr></thead><tbody>' +
-            '<tr style="page-break-inside: avoid"><td style="' +
+            '<tr><td style="' +
             cell +
             '">&nbsp;</td><td style="' +
             cell +
             '">&nbsp;</td><td style="' +
             cell +
             '">&nbsp;</td></tr>' +
-            '<tr style="page-break-inside: avoid"><td style="' +
+            '<tr><td style="' +
             cell +
             '">&nbsp;</td><td style="' +
             cell +

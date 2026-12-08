@@ -17,6 +17,11 @@ private class DocGenHtmlRendererTest {
             System.assert(html.contains('<body>'), 'Should contain body tag');
             System.assert(html.contains('Hello World'), 'Should contain text');
             System.assert(html.contains('<p>'), 'Should contain paragraph tag');
+            // #42 — the accessible PDF engine drops rows styled page-break-inside: avoid.
+            System.assert(
+                !html.deleteWhitespace().contains('tr{page-break-inside:avoid'),
+                'Generated CSS must not keep table rows together: ' + html.left(1200)
+            );
         }
     }
 
@@ -3431,5 +3436,26 @@ private class DocGenHtmlRendererTest {
         Integer hereIdx = xml.indexOf('HERE');
         Integer pStart = DocGenHtmlRenderer.findEnclosingParagraphStart(xml, hereIdx);
         System.assertEquals(xml.indexOf('<w:p>'), pStart, 'Should return the real <w:p>, not <w:pPr>/<w:pStyle>');
+    }
+
+    // #42 — Salesforce's accessible (tagged) PDF engine leaves out a table row
+    // styled page-break-inside: avoid when it would start a new page. None of the
+    // renderer's three stylesheets may put that rule on rows.
+    @IsTest
+    static void generatedCssNeverKeepsTableRowsTogether() {
+        String xml =
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+            '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Row</w:t></w:r></w:p></w:tc></w:tr></w:tbl>' +
+            '</w:body></w:document>';
+        List<String> outputs = new List<String>{
+            DocGenHtmlRenderer.convertToHtml(xml),
+            DocGenHtmlRenderer.convertToHtmlWithHeaderFooter(xml, null, '<p>Head</p>', '<p>Foot</p>'),
+            DocGenHtmlRenderer.convertToHtmlWithHeaderFooter('', null, null, null) // HTML_PREFIX fallback
+        };
+        for (String html : outputs) {
+            String flat = html.deleteWhitespace();
+            System.assert(flat.contains('tr{page-break-after:auto;}'), 'Row CSS is still emitted: ' + html.left(900));
+            System.assert(!flat.contains('tr{page-break-inside:avoid'), 'Rows must not be kept together.');
+        }
     }
 }
