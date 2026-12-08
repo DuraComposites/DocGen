@@ -1,7 +1,7 @@
 {
     "schemaVersion": 1,
     "release": {
-        "packageAlias": "DocGen@1.4.0-2"
+        "packageAlias": "DocGen@1.5.0-2"
     },
     "groups": [
         {
